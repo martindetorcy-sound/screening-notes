@@ -83,6 +83,9 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #tc.hidden-tc { color: transparent; }
 #liveStatus { font-size: 12px; color: #777; margin-top: 2px; letter-spacing: .04em; }
 #liveHint { position: absolute; left: 24px; right: 24px; top: 42%; text-align: center; color: #888; opacity: var(--dim); font-size: 15px; line-height: 1.5; pointer-events: none; }
+#syncBtn { display: none; position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: 150px; height: 150px; border-radius: 50%; border: 2px solid #555; color: #aaa; font-size: 22px; font-weight: 600; letter-spacing: .14em; align-items: center; justify-content: center; opacity: calc(var(--dim) + .15); pointer-events: none; }
+#live.manual-wait #syncBtn { display: flex; }
+#live.manual-wait #liveHint { top: calc(22% + 170px); }
 #meter { width: 120px; height: 3px; background: #151515; margin: 14px auto 0; border-radius: 2px; overflow: hidden; }
 #meter i { display: block; height: 100%; width: 0; background: #555; }
 #micDot { position: absolute; top: calc(max(14px, env(safe-area-inset-top)) + 20px); right: 18px; width: 10px; height: 10px; border-radius: 50%; background: var(--accent); opacity: 0; transition: opacity .08s; pointer-events: none; }
@@ -129,7 +132,16 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       <input id="title" type="text" placeholder="ex. Film X, V3" autocomplete="off">
     </label>
 
-    <label class="f"><span>TC du pop</span>
+    <div class="f">
+      <label class="f" style="margin:0 0 6px"><span>Synchro</span></label>
+      <div class="seg" id="syncSeg">
+        <button type="button" data-sync="auto">Auto sur le pop</button>
+        <button type="button" data-sync="manual">Manuelle sur un TC</button>
+      </div>
+      <p id="syncHint" class="hint" style="margin-bottom:16px"></p>
+    </div>
+
+    <label class="f"><span id="popLabel">TC du pop</span>
       <input id="popTC" type="text" inputmode="numeric" autocomplete="off" value="00:59:58:00">
     </label>
 
@@ -145,7 +157,6 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       </div>
     </div>
 
-    <label class="check"><input id="autoPop" type="checkbox" checked> Détecter le pop automatiquement (bip 1 kHz)</label>
     <label class="check"><input id="showTC" type="checkbox" checked> Afficher le TC pendant le screening</label>
 
     <label class="f" style="margin-top:14px"><span>Luminosité de l'écran pendant le screening</span>
@@ -153,7 +164,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     </label>
 
     <button id="recBtn" class="rec-btn" type="button">REC</button>
-    <p class="hint">Lance l'enregistrement avant le pop. Le micro reste ouvert jusqu'au pop, puis ne s'ouvre que quand tu touches l'écran.</p>
+    <p id="recHint" class="hint"></p>
     <p id="setupErr" class="err" role="alert"></p>
 
     <h2>Screenings enregistrés</h2>
@@ -184,13 +195,14 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <div id="liveStatus"></div>
   </div>
   <div id="micDot"></div>
+  <div id="syncBtn">SYNC</div>
   <div id="liveHint"></div>
   <div id="warn"></div>
   <div id="stopLabel">Maintiens pour arrêter</div>
   <button id="stopBtn" type="button" aria-label="Arrêter (maintenir)"><svg viewBox="0 0 66 66"><circle cx="33" cy="33" r="32"/></svg></button>
   <div id="resync">
     <div class="box">
-      <label class="f"><span>Recaler sur le prochain pop. TC du pop :</span>
+      <label class="f"><span id="resyncLabel">Recaler sur le prochain pop. TC du pop :</span>
         <input id="resyncTC" type="text" inputmode="numeric" autocomplete="off">
       </label>
       <div class="row">

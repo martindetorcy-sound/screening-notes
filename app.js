@@ -54,7 +54,8 @@ const settings = {
   get title() { return $('title').value.trim(); },
   get rate() { return $('rate').value; },
   get mode() { return ls('mode', 'hold'); },
-  get autoPop() { return $('autoPop').checked; },
+  get syncMode() { return ls('sync', 'auto'); },
+  get autoPop() { return this.syncMode === 'auto'; },
   get showTC() { return $('showTC').checked; },
 };
 
@@ -66,8 +67,7 @@ function initSettings() {
     rateSel.appendChild(o);
   }
   rateSel.value = ls('rate', '24');
-  $('popTC').value = ls('popTC', '00:59:58:00');
-  $('autoPop').checked = ls('autoPop', '1') === '1';
+  renderSync();
   $('showTC').checked = ls('showTC', '1') === '1';
   $('dim').value = ls('dim', '0.32');
   $('engine').value = ls('engine', 'local-small');
@@ -78,7 +78,9 @@ function initSettings() {
 
   rateSel.onchange = () => { lsSet('rate', rateSel.value); normalizePopField($('popTC')); };
   $('popTC').onblur = () => normalizePopField($('popTC'));
-  $('autoPop').onchange = () => lsSet('autoPop', $('autoPop').checked ? '1' : '0');
+  for (const b of $('syncSeg').querySelectorAll('button')) {
+    b.onclick = () => { normalizePopField($('popTC')); lsSet('sync', b.dataset.sync); renderSync(); };
+  }
   $('showTC').onchange = () => lsSet('showTC', $('showTC').checked ? '1' : '0');
   $('dim').oninput = () => { lsSet('dim', $('dim').value); applyDim(); };
   $('engine').onchange = () => { lsSet('engine', $('engine').value); renderEngine(); };
@@ -86,6 +88,20 @@ function initSettings() {
   for (const b of $('modeSeg').querySelectorAll('button')) {
     b.onclick = () => { lsSet('mode', b.dataset.mode); renderMode(); };
   }
+}
+// The TC field holds the pop TC (auto) or the TC to sync on (manual); each mode remembers its own.
+function tcKey() { return settings.syncMode === 'manual' ? 'syncTC' : 'popTC'; }
+function renderSync() {
+  const manual = settings.syncMode === 'manual';
+  for (const b of $('syncSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.sync === settings.syncMode);
+  $('popLabel').textContent = manual ? 'TC de synchro (un TC visible à l’image)' : 'TC du pop';
+  $('popTC').value = ls(tcKey(), manual ? '01:00:00:00' : '00:59:58:00');
+  $('syncHint').textContent = manual
+    ? 'Pendant la projection, appuie sur SYNC au moment où ce TC s’affiche à l’image.'
+    : 'L’app détecte le bip du pop (1 kHz). Tu peux aussi toucher l’écran au moment du pop.';
+  $('recHint').textContent = manual
+    ? 'Lance l’enregistrement avant la synchro. Le micro reste ouvert jusqu’à la synchro, puis ne s’ouvre que quand tu touches l’écran.'
+    : 'Lance l’enregistrement avant le pop. Le micro reste ouvert jusqu’au pop, puis ne s’ouvre que quand tu touches l’écran.';
 }
 function applyDim() { document.documentElement.style.setProperty('--dim', $('dim').value); }
 function renderMode() {
@@ -96,7 +112,7 @@ function normalizePopField(input) {
   const f = parseTC(input.value, settings.rate);
   if (f !== null) {
     input.value = formatTC(f, settings.rate);
-    if (input.id === 'popTC') lsSet('popTC', input.value);
+    if (input.id === 'popTC') lsSet(tcKey(), input.value);
   }
   return f;
 }
@@ -260,7 +276,7 @@ async function startRecording() {
   $('setupErr').textContent = '';
   const popFrames = normalizePopField($('popTC'));
   if (popFrames === null) {
-    $('setupErr').textContent = 'TC du pop invalide. Format attendu : HH:MM:SS:II.';
+    $('setupErr').textContent = (settings.syncMode === 'manual' ? 'TC de synchro' : 'TC du pop') + ' invalide. Format attendu : HH:MM:SS:II.';
     return;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -315,6 +331,7 @@ async function startRecording() {
     popTC: formatTC(popFrames, settings.rate),
     syncs: [],
     pendingSync: { frames: popFrames },
+    syncMode: settings.syncMode,
     recStart: null,
     duration: 0,
     mime: fmt.mime,
@@ -385,7 +402,7 @@ function onBlock(frame, samples) {
   // Pop detection while waiting.
   if (rec.phase === 'wait') {
     const hit = rec.det.push(samples, t0);
-    if (hit !== null && settings.autoPop) setPop(hit, true);
+    if (hit !== null && rec.session.syncMode !== 'manual') setPop(hit, true);
   }
 
   // 16 kHz stream (ring buffer for the pop clip, plus the current comment).
@@ -593,19 +610,26 @@ function renderLive() {
   if (!rec) return;
   const s = rec.session;
   const n = s.segments.length + (rec.cur ? 1 : 0);
+  const manual = s.syncMode === 'manual';
+  $('live').classList.toggle('manual-wait', rec.phase === 'wait' && manual);
   if (rec.phase === 'wait') {
     $('liveHint').innerHTML = '';
     const p1 = document.createElement('div');
-    p1.textContent = settings.autoPop ? 'En attente du pop…' : 'Touche l’écran au moment du pop';
     const p2 = document.createElement('div');
     p2.style.fontSize = '13px';
     p2.style.marginTop = '6px';
-    p2.textContent = settings.autoPop ? 'Ou touche l’écran au moment du pop.' : '';
+    if (manual) {
+      p1.textContent = `Appuie sur SYNC quand ${formatTC(s.pendingSync.frames, s.rate)} s’affiche à l’image`;
+      p2.textContent = 'N’importe où sur l’écran.';
+    } else {
+      p1.textContent = 'En attente du pop…';
+      p2.textContent = 'Ou touche l’écran au moment du pop.';
+    }
     const m = document.createElement('div');
     m.id = 'meter';
     m.appendChild(document.createElement('i'));
     $('liveHint').append(p1, p2, m);
-    $('liveStatus').textContent = 'TC du pop · micro ouvert';
+    $('liveStatus').textContent = (manual ? 'TC de synchro' : 'TC du pop') + ' · micro ouvert';
   } else {
     $('liveHint').textContent = '';
     $('liveStatus').textContent = n ? String(n) : '';
@@ -651,15 +675,20 @@ function holdToFire(el, ms, onFire, onStart, onEnd) {
   for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, (e) => { e.stopPropagation(); reset(); });
 }
 
+// A tap while waiting: manual sync at the tap, or a pop marked by hand (snapped to the beep if heard).
+function syncTap() {
+  const tapT = rec.ctx.currentTime;
+  if (rec.session.syncMode === 'manual') setPop(tapT, false);
+  else setPop(rec.det.snap(tapT) ?? tapT, false);
+}
+
 function initLive() {
   const zone = $('zone');
   zone.addEventListener('pointerdown', (e) => {
     e.preventDefault();
     if (!rec) return;
     if (rec.phase === 'wait') {
-      const tapT = rec.ctx.currentTime;
-      const snapped = rec.det.snap(tapT);
-      setPop(snapped ?? tapT, false);
+      syncTap();
       return;
     }
     if (settings.mode === 'toggle') {
@@ -690,17 +719,16 @@ function initLive() {
   let tcTimer = 0;
   $('tc').addEventListener('pointerdown', (e) => {
     e.stopPropagation();
-    if (rec && rec.phase === 'wait') {
-      const tapT = rec.ctx.currentTime;
-      setPop(rec.det.snap(tapT) ?? tapT, false);
-      return;
-    }
+    if (rec && rec.phase === 'wait') { syncTap(); return; }
     tcTimer = setTimeout(() => {
       if (!rec || rec.phase !== 'live') return;
       if (rec.cur && rec.cur.end === null) closeMic(true);
       const s = rec.session;
       const last = s.syncs[s.syncs.length - 1];
       $('resyncTC').value = formatTC(last ? last.frames : 0, s.rate);
+      const manual = s.syncMode === 'manual';
+      $('resyncLabel').textContent = manual ? 'Nouvelle synchro manuelle. TC à attendre à l’image :' : 'Recaler sur le prochain pop. TC du pop :';
+      $('resyncGo').textContent = manual ? 'Préparer la synchro' : 'Attendre le pop';
       $('resync').classList.add('on');
     }, 1200);
   });
@@ -795,8 +823,9 @@ function renderSession() {
   $('sTitle').textContent = s.title || 'Screening';
   const d = new Date(s.createdAt);
   const first = s.syncs[0];
-  const syncNote = first && first.fallback ? 'pop non marqué (TC calé sur le début)' : first && first.auto ? 'pop détecté' : 'pop marqué à la main';
-  $('sMeta').textContent = `${d.toLocaleDateString('fr-FR')} · ${formatClock(s.duration, 0)} · pop ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · enregistrement interrompu, récupéré' : '');
+  const manual = s.syncMode === 'manual';
+  const syncNote = first && first.fallback ? 'synchro non faite (TC calé sur le début)' : manual ? 'synchro manuelle' : first && first.auto ? 'pop détecté' : 'pop marqué à la main';
+  $('sMeta').textContent = `${d.toLocaleDateString('fr-FR')} · ${formatClock(s.duration, 0)} · ${manual ? 'synchro' : 'pop'} ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · enregistrement interrompu, récupéré' : '');
   $('offVal').textContent = `${s.offsetFrames > 0 ? '+' : ''}${s.offsetFrames} image${Math.abs(s.offsetFrames) > 1 ? 's' : ''}`;
   $('cHead').textContent = `Commentaires (${s.segments.length})`;
   const box = $('comments');
