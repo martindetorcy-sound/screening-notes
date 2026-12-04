@@ -1,0 +1,26 @@
+# Screening Notes
+
+Web app (PWA) pour dicter des notes pendant un screening, avec un timecode par commentaire.
+
+**Ouvrir :** https://martindetorcy-sound.github.io/screening-notes/ dans Safari (iPhone) ou Chrome (Android), puis « Ajouter à l'écran d'accueil ».
+
+## Pendant le screening
+1. Saisir le **TC du pop** et la cadence, puis **REC** (avant le pop).
+2. Le micro reste ouvert jusqu'au pop : l'app le détecte (bip 1 kHz), ou on touche l'écran au moment du pop.
+3. Ensuite l'écran est noir, le TC courant reste affiché (discret). **Maintenir le doigt** n'importe où pour parler ; le micro est coupé le reste du temps.
+4. Appui long sur le TC : se recaler sur un nouveau pop (changement de bobine).
+5. Appui long (1,5 s) sur ■ pour arrêter.
+
+## Après
+- **Transcrire** : Whisper sur le téléphone (rien ne sort de l'appareil ; modèle téléchargé une fois), ou OpenAI avec sa propre clé.
+- **CSV** : un commentaire par ligne avec TC (séparateur `;`, s'ouvre dans Excel FR / Numbers / Sheets).
+- **Audio** : le fichier complet du screening (silence quand le micro est coupé).
+- **WAV avec TC** : 16 kHz, timecode de départ intégré (BWF), contient le pop et les commentaires à leur place, pour Resolve / Avid / Premiere.
+- **Ajuster la synchro** : décaler tous les TC d'une ou plusieurs images.
+
+## Limites connues
+- iPhone : l'écran doit rester allumé (l'app empêche la mise en veille et reste noire). Verrouiller l'écran ou changer d'app coupe l'enregistrement.
+- Les enregistrements restent dans le navigateur du téléphone : exporter après chaque screening.
+
+## Technique
+Fichiers statiques, sans build. `app.js` (interface, enregistrement, exports), `tc.js` (timecode), `worklet.js` (capture audio), `whisper-worker.js` (transcription, transformers.js 4.3.2 chargé depuis jsDelivr), `sw.js` (hors ligne).

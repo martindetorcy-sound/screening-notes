@@ -1,0 +1,1140 @@
+import { RATES, rateOf, parseTC, formatTC, tcFramesAt, formatClock } from './tc.js';
+
+const $ = (id) => document.getElementById(id);
+const SR16 = 16000;
+const POST_ROLL = 0.45; // seconds the mic stays open after the finger is lifted
+const CHUNK_MS = 10000; // the recording is saved to the phone every 10 s
+
+/* ---------------- Small storage layer (IndexedDB) ---------------- */
+
+let dbp = null;
+function db() {
+  if (!dbp) {
+    dbp = new Promise((resolve, reject) => {
+      const req = indexedDB.open('screening-notes', 1);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        d.createObjectStore('sessions', { keyPath: 'id' });
+        d.createObjectStore('chunks', { keyPath: ['sid', 'i'] });
+        d.createObjectStore('pcm', { keyPath: ['sid', 'seg'] });
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  return dbp;
+}
+async function store(name, mode, fn) {
+  const d = await db();
+  return new Promise((resolve, reject) => {
+    const tx = d.transaction(name, mode);
+    const st = tx.objectStore(name);
+    let out;
+    const r = fn(st);
+    if (r && 'onsuccess' in r) r.onsuccess = () => { out = r.result; };
+    tx.oncomplete = () => resolve(out);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+const put = (name, v) => store(name, 'readwrite', (s) => s.put(v));
+const get = (name, k) => store(name, 'readonly', (s) => s.get(k));
+const all = (name, range) => store(name, 'readonly', (s) => s.getAll(range));
+const del = (name, range) => store(name, 'readwrite', (s) => s.delete(range));
+const sidRange = (sid) => IDBKeyRange.bound([sid, -Infinity], [sid, Infinity]);
+
+/* ---------------- Settings ---------------- */
+
+function ls(key, fallback) {
+  try { const v = localStorage.getItem('sn.' + key); return v === null ? fallback : v; } catch (_) { return fallback; }
+}
+function lsSet(key, v) { try { localStorage.setItem('sn.' + key, v); } catch (_) { /* private mode */ } }
+
+const settings = {
+  get title() { return $('title').value.trim(); },
+  get rate() { return $('rate').value; },
+  get mode() { return ls('mode', 'hold'); },
+  get autoPop() { return $('autoPop').checked; },
+  get showTC() { return $('showTC').checked; },
+};
+
+function initSettings() {
+  const rateSel = $('rate');
+  for (const [k, r] of Object.entries(RATES)) {
+    const o = document.createElement('option');
+    o.value = k; o.textContent = r.label + ' fps';
+    rateSel.appendChild(o);
+  }
+  rateSel.value = ls('rate', '24');
+  $('popTC').value = ls('popTC', '00:59:58:00');
+  $('autoPop').checked = ls('autoPop', '1') === '1';
+  $('showTC').checked = ls('showTC', '1') === '1';
+  $('dim').value = ls('dim', '0.32');
+  $('engine').value = ls('engine', 'local-small');
+  $('apiKey').value = ls('apiKey', '');
+  applyDim();
+  renderMode();
+  renderEngine();
+
+  rateSel.onchange = () => { lsSet('rate', rateSel.value); normalizePopField($('popTC')); };
+  $('popTC').onblur = () => normalizePopField($('popTC'));
+  $('autoPop').onchange = () => lsSet('autoPop', $('autoPop').checked ? '1' : '0');
+  $('showTC').onchange = () => lsSet('showTC', $('showTC').checked ? '1' : '0');
+  $('dim').oninput = () => { lsSet('dim', $('dim').value); applyDim(); };
+  $('engine').onchange = () => { lsSet('engine', $('engine').value); renderEngine(); };
+  $('apiKey').onchange = () => lsSet('apiKey', $('apiKey').value.trim());
+  for (const b of $('modeSeg').querySelectorAll('button')) {
+    b.onclick = () => { lsSet('mode', b.dataset.mode); renderMode(); };
+  }
+}
+function applyDim() { document.documentElement.style.setProperty('--dim', $('dim').value); }
+function renderMode() {
+  for (const b of $('modeSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.mode === settings.mode);
+}
+function renderEngine() { $('keyField').style.display = $('engine').value === 'openai' ? '' : 'none'; }
+function normalizePopField(input) {
+  const f = parseTC(input.value, settings.rate);
+  if (f !== null) {
+    input.value = formatTC(f, settings.rate);
+    if (input.id === 'popTC') lsSet('popTC', input.value);
+  }
+  return f;
+}
+
+/* ---------------- Screens ---------------- */
+
+function show(id) {
+  for (const s of document.querySelectorAll('.screen')) s.classList.toggle('on', s.id === id);
+  window.scrollTo(0, 0);
+}
+
+/* ---------------- Audio helpers ---------------- */
+
+// Streaming linear-interpolation resampler to 16 kHz.
+class Resampler {
+  constructor(inRate) { this.step = inRate / SR16; this.pos = 0; this.last = 0; }
+  // Returns { out, offset }: offset = input-sample position (relative to this block) of out[0].
+  push(x) {
+    const n = x.length;
+    const count = Math.max(0, Math.floor((n - 1 - this.pos) / this.step) + 1);
+    const out = new Float32Array(count);
+    const offset = this.pos;
+    let p = this.pos;
+    for (let j = 0; j < count; j++, p += this.step) {
+      const i0 = Math.floor(p);
+      const fr = p - i0;
+      const a = i0 < 0 ? this.last : x[i0];
+      const b = x[i0 + 1] ?? a;
+      out[j] = a + (b - a) * fr;
+    }
+    this.pos = p - n;
+    this.last = x[n - 1];
+    return { out, offset };
+  }
+}
+
+// Finds the 1 kHz "2-pop" beep: a short (one frame, ~40 ms) burst of pure 1 kHz tone.
+// Long 1 kHz tones (line-up tone) are ignored.
+class PopDetector {
+  constructor(sr) {
+    this.sr = sr;
+    this.N = Math.round(sr * 0.01);
+    this.w = new Float32Array(this.N);
+    this.n = 0;
+    this.wStart = 0;
+    this.coef = 2 * Math.cos((2 * Math.PI * 1000) / sr);
+    this.floor = 0.002;
+    this.run = 0;
+    this.runStart = 0;
+    this.prevRatio = 0;
+    this.hist = []; // recent windows, for the manual tap
+    this.level = 0;
+  }
+  push(x, t0) {
+    let found = null;
+    for (let i = 0; i < x.length; i++) {
+      if (this.n === 0) this.wStart = t0 + i / this.sr;
+      this.w[this.n++] = x[i];
+      if (this.n === this.N) {
+        this.n = 0;
+        const r = this.evaluate();
+        if (r !== null) found = r;
+      }
+    }
+    return found;
+  }
+  evaluate() {
+    const { w, N, coef } = this;
+    let s1 = 0, s2 = 0, e = 0;
+    for (let i = 0; i < N; i++) {
+      const s = w[i] + coef * s1 - s2;
+      s2 = s1; s1 = s;
+      e += w[i] * w[i];
+    }
+    const power = s1 * s1 + s2 * s2 - coef * s1 * s2;
+    const amp2 = (4 * power) / (N * N);
+    const rms2 = e / N;
+    const rms = Math.sqrt(rms2);
+    const ratio = rms2 > 1e-12 ? Math.min(1, amp2 / 2 / rms2) : 0;
+    this.level = Math.max(rms, this.level * 0.9);
+    const tonal = ratio > 0.5 && rms > Math.max(0.004, this.floor * 4);
+    this.hist.push({ t: this.wStart, rms, ratio, tonal });
+    if (this.hist.length > 400) this.hist.shift();
+    let result = null;
+    if (tonal) {
+      if (this.run === 0) this.runStart = this.prevRatio > 0.2 ? this.wStart - 0.005 : this.wStart;
+      this.run++;
+    } else {
+      if (this.run >= 2 && this.run <= 9) result = this.runStart; // 20–90 ms burst
+      this.run = 0;
+      this.floor = this.floor * 0.995 + rms * 0.005;
+    }
+    this.prevRatio = ratio;
+    return result;
+  }
+  // Manual tap: snap to the latest 1 kHz burst in the last 1.5 s, if any.
+  snap(tapT) {
+    let best = null;
+    for (let i = this.hist.length - 1; i >= 0; i--) {
+      const h = this.hist[i];
+      if (h.t < tapT - 1.5) break;
+      if (h.t <= tapT && h.ratio > 0.4 && h.rms > this.floor * 3) {
+        let j = i;
+        while (j > 0 && this.hist[j - 1].ratio > 0.4) j--;
+        best = this.hist[j].t;
+        break;
+      }
+    }
+    return best;
+  }
+}
+
+function pickMime() {
+  const opts = [
+    ['audio/mp4;codecs=mp4a.40.2', 'm4a'],
+    ['audio/webm;codecs=opus', 'webm'],
+    ['audio/mp4', 'm4a'],
+    ['audio/webm', 'webm'],
+  ];
+  if (typeof MediaRecorder === 'undefined') return null;
+  for (const [m, ext] of opts) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return { mime: m, ext };
+  return { mime: '', ext: 'm4a' };
+}
+
+/* ---------------- Recording ---------------- */
+
+let rec = null; // the live recording, while on the live screen
+
+async function startRecording() {
+  $('setupErr').textContent = '';
+  const popFrames = normalizePopField($('popTC'));
+  if (popFrames === null) {
+    $('setupErr').textContent = 'TC du pop invalide. Format attendu : HH:MM:SS:II.';
+    return;
+  }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    $('setupErr').textContent = "Ce navigateur ne donne pas accès au micro. Ouvre l'app en https dans Safari ou Chrome.";
+    return;
+  }
+  const fmt = pickMime();
+  if (!fmt) {
+    $('setupErr').textContent = "Ce navigateur ne sait pas enregistrer l'audio.";
+    return;
+  }
+
+  // AudioContext must be created inside the tap (iOS).
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ctx = new AC({ latencyHint: 'interactive' });
+  let stream;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true, channelCount: 1 },
+    });
+  } catch (e) {
+    ctx.close();
+    $('setupErr').textContent = "Accès au micro refusé. Autorise le micro pour ce site dans les réglages du navigateur, puis réessaie.";
+    return;
+  }
+  try {
+    await ctx.resume();
+    await ctx.audioWorklet.addModule('worklet.js');
+  } catch (e) {
+    stream.getTracks().forEach((t) => t.stop());
+    ctx.close();
+    $('setupErr').textContent = "Impossible de démarrer l'audio : " + (e.message || e);
+    return;
+  }
+
+  const src = ctx.createMediaStreamSource(stream);
+  const gate = ctx.createGain();
+  gate.gain.value = 1; // open until the pop
+  const dest = ctx.createMediaStreamDestination();
+  src.connect(gate).connect(dest);
+  const tap = new AudioWorkletNode(ctx, 'tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+  const sink = ctx.createGain();
+  sink.gain.value = 0;
+  src.connect(tap).connect(sink).connect(ctx.destination);
+
+  const now = new Date();
+  const session = {
+    id: 's' + now.getTime(),
+    title: settings.title,
+    createdAt: now.toISOString(),
+    rate: settings.rate,
+    popTC: formatTC(popFrames, settings.rate),
+    syncs: [],
+    pendingSync: { frames: popFrames },
+    recStart: null,
+    duration: 0,
+    mime: fmt.mime,
+    ext: fmt.ext,
+    sampleRate: ctx.sampleRate,
+    segments: [],
+    popClip: null,
+    offsetFrames: 0,
+    state: 'recording',
+    chunks: 0,
+    interruptions: [],
+  };
+
+  let mr;
+  try {
+    mr = new MediaRecorder(dest.stream, fmt.mime ? { mimeType: fmt.mime, audioBitsPerSecond: 64000 } : { audioBitsPerSecond: 64000 });
+  } catch (e) {
+    mr = new MediaRecorder(dest.stream);
+  }
+  session.mime = mr.mimeType || fmt.mime || 'audio/mp4';
+  session.ext = /webm/.test(session.mime) ? 'webm' : /ogg/.test(session.mime) ? 'ogg' : 'm4a';
+
+  rec = {
+    ctx, stream, src, gate, dest, tap, mr, session,
+    resampler: new Resampler(ctx.sampleRate),
+    det: new PopDetector(ctx.sampleRate),
+    g16: 0, // number of 16 kHz samples produced so far
+    t16: null, // recording-clock time of 16 kHz sample #0
+    ring: new Float32Array(SR16 * 10),
+    phase: 'wait',
+    open: false,
+    pointers: new Set(),
+    closeTimer: null,
+    cur: null, // segment being recorded
+    clip: null, // pop clip being captured
+    nextSeg: 1,
+    saveQueue: Promise.resolve(),
+    stopping: false,
+    lastTick: performance.now(),
+  };
+
+  tap.port.onmessage = (ev) => onBlock(ev.data.frame, ev.data.samples);
+
+  mr.ondataavailable = (ev) => {
+    if (!ev.data || ev.data.size === 0) return;
+    const i = session.chunks++;
+    const blob = ev.data;
+    rec && (rec.saveQueue = rec.saveQueue.then(async () => {
+      const buf = await blob.arrayBuffer();
+      await put('chunks', { sid: session.id, i, buf });
+      session.duration = ctx.currentTime - (session.recStart ?? ctx.currentTime);
+      await put('sessions', session);
+    }).catch((e) => warn('Sauvegarde impossible : ' + (e.message || e))));
+  };
+  mr.onstart = () => { if (session.recStart === null) session.recStart = ctx.currentTime; };
+  mr.onerror = (e) => warn("Erreur d'enregistrement : " + ((e.error && e.error.message) || 'inconnue'));
+  mr.start(CHUNK_MS);
+  session.recStart = ctx.currentTime;
+  await put('sessions', session);
+
+  enterLive();
+}
+
+function onBlock(frame, samples) {
+  if (!rec) return;
+  const t0 = frame / rec.ctx.sampleRate;
+
+  // Pop detection while waiting.
+  if (rec.phase === 'wait') {
+    const hit = rec.det.push(samples, t0);
+    if (hit !== null && settings.autoPop) setPop(hit, true);
+  }
+
+  // 16 kHz stream (ring buffer for the pop clip, plus the current comment).
+  const { out, offset } = rec.resampler.push(samples);
+  if (out.length === 0) return;
+  if (rec.t16 === null) rec.t16 = t0 + offset / rec.ctx.sampleRate;
+  const g0 = rec.g16;
+  const ring = rec.ring;
+  for (let j = 0; j < out.length; j++) ring[(g0 + j) % ring.length] = out[j];
+  rec.g16 += out.length;
+
+  if (rec.cur) {
+    const c = rec.cur;
+    const gs = Math.max(g0, Math.round((c.start - rec.t16) * SR16));
+    const ge = c.end === null ? rec.g16 : Math.min(rec.g16, Math.round((c.end - rec.t16) * SR16));
+    if (ge > gs) c.parts.push(out.slice(gs - g0, ge - g0));
+    if (c.end !== null && rec.g16 >= Math.round((c.end - rec.t16) * SR16)) finishSegment();
+  }
+  if (rec.clip) fillClip(out, g0);
+}
+
+function readRing(a, b) {
+  const ring = rec.ring;
+  a = Math.max(a, rec.g16 - ring.length, 0);
+  const out = new Float32Array(Math.max(0, b - a));
+  for (let g = a; g < b; g++) out[g - a] = ring[g % ring.length];
+  return { from: a, data: out };
+}
+
+function setPop(t, auto) {
+  if (!rec || rec.phase !== 'wait') return;
+  const s = rec.session;
+  s.syncs.push({ t, frames: s.pendingSync.frames, auto });
+  s.syncs.sort((a, b) => a.t - b.t);
+  rec.phase = 'live';
+  const now = rec.ctx.currentTime;
+  rec.gate.gain.cancelScheduledValues(now);
+  rec.gate.gain.setTargetAtTime(0, now + 0.3, 0.02); // keep a little room tone after the pop, then mute
+  buzz(30);
+  // Keep ~6 s before and 3 s after the pop, to check the sync in an editor.
+  if (!s.popClip) {
+    const gs = Math.max(0, Math.round((t - 6 - rec.t16) * SR16));
+    const ge = Math.round((t + 3 - rec.t16) * SR16);
+    const { from, data } = readRing(gs, Math.min(ge, rec.g16));
+    const buf = new Float32Array(ge - from);
+    buf.set(data, 0);
+    rec.clip = { from, ge, buf, filled: from + data.length };
+    s.popClip = { start: rec.t16 + from / SR16, length: ge - from };
+  }
+  save();
+  renderLive();
+}
+
+function fillClip(out, g0) {
+  const c = rec.clip;
+  const a = Math.max(c.filled, g0), b = Math.min(c.ge, g0 + out.length);
+  if (b > a) c.buf.set(out.subarray(a - g0, b - g0), a - c.from);
+  c.filled = Math.max(c.filled, b);
+  if (c.filled >= c.ge) {
+    rec.clip = null;
+    const sid = rec.session.id;
+    put('pcm', { sid, seg: 0, pcm: c.buf }).catch(() => {});
+  }
+}
+
+function openMic() {
+  if (!rec || rec.phase !== 'live' || rec.stopping) return;
+  if (rec.closeTimer) { clearTimeout(rec.closeTimer); rec.closeTimer = null; }
+  if (rec.cur && rec.cur.end === null) { setOpenUI(true); return; } // still in post-roll: same comment
+  const now = rec.ctx.currentTime;
+  rec.gate.gain.cancelScheduledValues(now);
+  rec.gate.gain.setTargetAtTime(1, now, 0.004);
+  rec.cur = { id: rec.nextSeg++, start: now, end: null, parts: [] };
+  setOpenUI(true);
+  buzz(12);
+}
+
+function closeMic(immediate) {
+  if (!rec || !rec.cur || rec.cur.end !== null) return;
+  setOpenUI(false);
+  const doClose = () => {
+    rec.closeTimer = null;
+    if (!rec.cur || rec.cur.end !== null) return;
+    const now = rec.ctx.currentTime;
+    rec.gate.gain.cancelScheduledValues(now);
+    rec.gate.gain.setTargetAtTime(0, now, 0.01);
+    rec.cur.end = now;
+  };
+  if (rec.closeTimer) clearTimeout(rec.closeTimer);
+  if (immediate) doClose(); else rec.closeTimer = setTimeout(doClose, POST_ROLL * 1000);
+}
+
+function finishSegment() {
+  const c = rec.cur;
+  rec.cur = null;
+  let n = 0;
+  for (const p of c.parts) n += p.length;
+  const pcm = new Float32Array(n);
+  let o = 0;
+  for (const p of c.parts) { pcm.set(p, o); o += p.length; }
+  let e = 0;
+  for (let i = 0; i < pcm.length; i++) e += pcm[i] * pcm[i];
+  const rms = pcm.length ? Math.sqrt(e / pcm.length) : 0;
+  const s = rec.session;
+  s.segments.push({ id: c.id, start: c.start, end: c.end, rms, text: '', status: 'new' });
+  put('pcm', { sid: s.id, seg: c.id, pcm }).catch((err) => warn('Sauvegarde impossible : ' + err.message));
+  save();
+  renderLive();
+}
+
+function save() {
+  if (!rec) return;
+  const s = rec.session;
+  s.duration = rec.ctx.currentTime - s.recStart;
+  rec.saveQueue = rec.saveQueue.then(() => put('sessions', s)).catch(() => {});
+}
+
+async function stopRecording() {
+  if (!rec || rec.stopping) return;
+  rec.stopping = true;
+  if (rec.cur && rec.cur.end === null) closeMic(true);
+  const r = rec;
+  const s = r.session;
+  // Let the last comment's audio arrive.
+  await new Promise((res) => setTimeout(res, 250));
+  if (r.cur) { if (r.cur.end === null) r.cur.end = r.ctx.currentTime; finishSegment(); }
+  if (r.clip) { const c = r.clip; r.clip = null; await put('pcm', { sid: s.id, seg: 0, pcm: c.buf }).catch(() => {}); }
+  s.duration = r.ctx.currentTime - s.recStart;
+  await new Promise((res) => {
+    if (r.mr.state === 'inactive') return res();
+    r.mr.addEventListener('stop', () => res(), { once: true });
+    try { r.mr.requestData(); } catch (_) { /* ignore */ }
+    r.mr.stop();
+  });
+  await r.saveQueue;
+  if (s.syncs.length === 0) {
+    // No pop was ever marked: fall back to the start of the recording.
+    s.syncs.push({ t: s.recStart, frames: s.pendingSync.frames, auto: false, fallback: true });
+  }
+  delete s.pendingSync;
+  s.state = 'done';
+  await put('sessions', s);
+  r.stream.getTracks().forEach((t) => t.stop());
+  try { await r.ctx.close(); } catch (_) { /* ignore */ }
+  rec = null;
+  releaseWake();
+  cancelAnimationFrame(rafId);
+  await openSession(s.id);
+}
+
+/* ---------------- Live screen ---------------- */
+
+let rafId = 0;
+let wakeLock = null;
+
+async function acquireWake() {
+  try {
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+      return;
+    }
+  } catch (_) { /* fall back to the video trick */ }
+  try { await $('keepAwake').play(); } catch (_) { /* ignore */ }
+}
+function releaseWake() {
+  try { wakeLock && wakeLock.release(); } catch (_) { /* ignore */ }
+  wakeLock = null;
+  try { $('keepAwake').pause(); } catch (_) { /* ignore */ }
+}
+
+function enterLive() {
+  show('live');
+  $('tc').classList.toggle('hidden-tc', !settings.showTC);
+  acquireWake();
+  // Ask for full screen on Android; ignored elsewhere.
+  try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (_) { /* ignore */ }
+  renderLive();
+  const tick = () => {
+    rafId = requestAnimationFrame(tick);
+    if (!rec) return;
+    const s = rec.session;
+    const t = rec.ctx.currentTime;
+    // Detect a stall (screen locked, app in background, phone call).
+    const pnow = performance.now();
+    if (pnow - rec.lastTick > 2500 && !document.hidden) {
+      s.interruptions.push({ t, gap: (pnow - rec.lastTick) / 1000 });
+      warn('Interruption détectée : vérifie que le TC est toujours juste.');
+    }
+    rec.lastTick = pnow;
+    if (rec.phase === 'wait') {
+      $('tc').textContent = formatTC(s.pendingSync.frames, s.rate);
+      const lvl = Math.min(1, rec.det.level * 6);
+      $('meter').firstChild.style.width = (lvl * 100).toFixed(0) + '%';
+    } else {
+      $('tc').textContent = formatTC(tcFramesAt(t, s.syncs, s.rate), s.rate);
+    }
+  };
+  cancelAnimationFrame(rafId);
+  tick();
+}
+
+function renderLive() {
+  if (!rec) return;
+  const s = rec.session;
+  const n = s.segments.length + (rec.cur ? 1 : 0);
+  if (rec.phase === 'wait') {
+    $('liveHint').innerHTML = '';
+    const p1 = document.createElement('div');
+    p1.textContent = settings.autoPop ? 'En attente du pop…' : 'Touche l’écran au moment du pop';
+    const p2 = document.createElement('div');
+    p2.style.fontSize = '13px';
+    p2.style.marginTop = '6px';
+    p2.textContent = settings.autoPop ? 'Ou touche l’écran au moment du pop.' : '';
+    const m = document.createElement('div');
+    m.id = 'meter';
+    m.appendChild(document.createElement('i'));
+    $('liveHint').append(p1, p2, m);
+    $('liveStatus').textContent = 'TC du pop · micro ouvert';
+  } else {
+    $('liveHint').textContent = '';
+    $('liveStatus').textContent = n ? String(n) : '';
+  }
+}
+
+function setOpenUI(on) {
+  if (!rec) return;
+  rec.open = on;
+  $('live').classList.toggle('open', on);
+}
+
+let warnTimer = 0;
+function warn(msg) {
+  $('warn').textContent = msg;
+  clearTimeout(warnTimer);
+  warnTimer = setTimeout(() => { $('warn').textContent = ''; }, 8000);
+}
+
+function buzz(ms) { try { navigator.vibrate && navigator.vibrate(ms); } catch (_) { /* ignore */ } }
+
+// Long-press helper with a progress ring.
+function holdToFire(el, ms, onFire, onStart, onEnd) {
+  let timer = 0, startT = 0, raf = 0;
+  const circle = el.querySelector('circle');
+  const reset = () => {
+    clearTimeout(timer); cancelAnimationFrame(raf);
+    if (circle) circle.style.strokeDashoffset = '201';
+    onEnd && onEnd();
+  };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); e.stopPropagation();
+    startT = performance.now();
+    onStart && onStart();
+    const anim = () => {
+      const p = Math.min(1, (performance.now() - startT) / ms);
+      if (circle) circle.style.strokeDashoffset = String(201 * (1 - p));
+      if (p < 1) raf = requestAnimationFrame(anim);
+    };
+    anim();
+    timer = setTimeout(() => { reset(); onFire(); }, ms);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) el.addEventListener(ev, (e) => { e.stopPropagation(); reset(); });
+}
+
+function initLive() {
+  const zone = $('zone');
+  zone.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (!rec) return;
+    if (rec.phase === 'wait') {
+      const tapT = rec.ctx.currentTime;
+      const snapped = rec.det.snap(tapT);
+      setPop(snapped ?? tapT, false);
+      return;
+    }
+    if (settings.mode === 'toggle') {
+      if (rec.cur && rec.cur.end === null && rec.open) closeMic(); else openMic();
+      return;
+    }
+    rec.pointers.add(e.pointerId);
+    try { zone.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    openMic();
+  });
+  const up = (e) => {
+    if (!rec || settings.mode === 'toggle') return;
+    rec.pointers.delete(e.pointerId);
+    if (rec.pointers.size === 0) closeMic();
+  };
+  zone.addEventListener('pointerup', up);
+  zone.addEventListener('pointercancel', up);
+  for (const ev of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart']) {
+    $('live').addEventListener(ev, (e) => e.preventDefault());
+  }
+  $('live').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+  holdToFire($('stopBtn'), 1500, () => stopRecording(),
+    () => $('live').classList.add('holding-stop'),
+    () => $('live').classList.remove('holding-stop'));
+
+  // Long-press the TC to re-sync on the next pop (reel change, missed pop).
+  let tcTimer = 0;
+  $('tc').addEventListener('pointerdown', (e) => {
+    e.stopPropagation();
+    if (rec && rec.phase === 'wait') {
+      const tapT = rec.ctx.currentTime;
+      setPop(rec.det.snap(tapT) ?? tapT, false);
+      return;
+    }
+    tcTimer = setTimeout(() => {
+      if (!rec || rec.phase !== 'live') return;
+      if (rec.cur && rec.cur.end === null) closeMic(true);
+      const s = rec.session;
+      const last = s.syncs[s.syncs.length - 1];
+      $('resyncTC').value = formatTC(last ? last.frames : 0, s.rate);
+      $('resync').classList.add('on');
+    }, 1200);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $('tc').addEventListener(ev, () => clearTimeout(tcTimer));
+  $('resyncCancel').onclick = () => $('resync').classList.remove('on');
+  $('resyncGo').onclick = () => {
+    if (!rec) return;
+    const s = rec.session;
+    const f = parseTC($('resyncTC').value, s.rate);
+    if (f === null) { $('resyncTC').focus(); return; }
+    s.pendingSync = { frames: f };
+    rec.phase = 'wait';
+    rec.det = new PopDetector(rec.ctx.sampleRate);
+    const now = rec.ctx.currentTime;
+    rec.gate.gain.cancelScheduledValues(now);
+    rec.gate.gain.setTargetAtTime(1, now, 0.01);
+    $('resync').classList.remove('on');
+    renderLive();
+  };
+
+  document.addEventListener('visibilitychange', async () => {
+    if (!rec) return;
+    if (document.visibilityState === 'visible') {
+      if (rec.ctx.state !== 'running') { try { await rec.ctx.resume(); } catch (_) { /* ignore */ } }
+      if (!wakeLock) acquireWake();
+      rec.lastTick = performance.now();
+    } else {
+      rec.session.interruptions.push({ t: rec.ctx.currentTime, hidden: true });
+      save();
+    }
+  });
+  window.addEventListener('beforeunload', (e) => {
+    if (rec) { e.preventDefault(); e.returnValue = ''; }
+  });
+}
+
+/* ---------------- Session list & view ---------------- */
+
+async function renderSessions() {
+  const list = $('sessions');
+  const sessions = (await all('sessions')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  list.textContent = '';
+  if (sessions.length === 0) {
+    const li = document.createElement('li');
+    li.className = 'empty';
+    li.style.border = '0';
+    li.textContent = 'Aucun pour l’instant.';
+    list.appendChild(li);
+    return;
+  }
+  for (const s of sessions) {
+    if (rec && rec.session.id === s.id) continue;
+    const li = document.createElement('li');
+    const b = document.createElement('button');
+    b.className = 'sess';
+    const name = document.createElement('span');
+    name.textContent = s.title || 'Screening';
+    const meta = document.createElement('small');
+    const d = new Date(s.createdAt);
+    meta.textContent = `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · ${s.segments.length} comm.` + (s.state === 'recording' ? ' · interrompu' : '');
+    b.append(name, meta);
+    b.onclick = () => openSession(s.id);
+    li.appendChild(b);
+    list.appendChild(li);
+  }
+}
+
+let cur = null; // session open in the session view
+
+async function openSession(id) {
+  const s = await get('sessions', id);
+  if (!s) return;
+  if (s.state === 'recording') {
+    // The app was closed during the screening: keep what was saved.
+    if (!s.syncs.length) s.syncs.push({ t: s.recStart, frames: (s.pendingSync && s.pendingSync.frames) || 0, auto: false, fallback: true });
+    delete s.pendingSync;
+    s.state = 'done';
+    s.recovered = true;
+    await put('sessions', s);
+  }
+  cur = s;
+  show('session');
+  renderSession();
+}
+
+function segTC(s, seg, key = 'start') {
+  return formatTC(tcFramesAt(seg[key], s.syncs, s.rate, s.offsetFrames), s.rate);
+}
+
+function renderSession() {
+  const s = cur;
+  $('sTitle').textContent = s.title || 'Screening';
+  const d = new Date(s.createdAt);
+  const first = s.syncs[0];
+  const syncNote = first && first.fallback ? 'pop non marqué (TC calé sur le début)' : first && first.auto ? 'pop détecté' : 'pop marqué à la main';
+  $('sMeta').textContent = `${d.toLocaleDateString('fr-FR')} · ${formatClock(s.duration, 0)} · pop ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · enregistrement interrompu, récupéré' : '');
+  $('offVal').textContent = `${s.offsetFrames > 0 ? '+' : ''}${s.offsetFrames} image${Math.abs(s.offsetFrames) > 1 ? 's' : ''}`;
+  $('cHead').textContent = `Commentaires (${s.segments.length})`;
+  const box = $('comments');
+  box.textContent = '';
+  if (s.segments.length === 0) {
+    const p = document.createElement('p');
+    p.className = 'empty';
+    p.textContent = 'Aucun commentaire enregistré.';
+    box.appendChild(p);
+  }
+  for (const seg of s.segments) {
+    const row = document.createElement('div');
+    row.className = 'comment';
+    const h = document.createElement('div');
+    h.className = 'h';
+    const tc = document.createElement('span');
+    tc.className = 'tcv';
+    tc.textContent = segTC(s, seg);
+    const dur = document.createElement('span');
+    dur.className = 'dur';
+    dur.textContent = `${(seg.end - seg.start).toFixed(1)} s`;
+    const play = document.createElement('button');
+    play.className = 'play';
+    play.type = 'button';
+    play.textContent = '▶';
+    play.setAttribute('aria-label', 'Écouter');
+    play.onclick = () => playSegment(seg.id, play);
+    h.append(tc, dur, play);
+    const ta = document.createElement('textarea');
+    ta.rows = 2;
+    ta.value = seg.text || '';
+    ta.placeholder = seg.status === 'new' ? 'Pas encore transcrit' : seg.status === 'empty' ? '(rien d’audible)' : '';
+    ta.onchange = async () => { seg.text = ta.value; seg.status = 'edited'; await put('sessions', s); };
+    row.append(h, ta);
+    box.appendChild(row);
+  }
+  const pending = s.segments.filter((x) => x.status === 'new' || x.status === 'error').length;
+  $('trBtn').textContent = pending ? `Transcrire (${pending})` : 'Retranscrire';
+}
+
+let player = null;
+async function playSegment(segId, btn) {
+  try {
+    if (player) { player.src.stop(); player.ctx.close(); const same = player.id === segId; player = null; if (same) return; }
+    const r = await get('pcm', [cur.id, segId]);
+    if (!r) return;
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ctx = new AC();
+    const buf = ctx.createBuffer(1, r.pcm.length, SR16);
+    buf.copyToChannel(normalize(r.pcm), 0);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.onended = () => { btn.textContent = '▶'; if (player && player.src === src) { ctx.close(); player = null; } };
+    btn.textContent = '■';
+    src.start();
+    player = { ctx, src, id: segId };
+  } catch (e) {
+    $('sErr').textContent = 'Lecture impossible : ' + (e.message || e);
+  }
+}
+
+function normalize(pcm) {
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
+  if (peak < 1e-4) return pcm;
+  const g = Math.min(20, 0.9 / peak);
+  const out = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] * g;
+  return out;
+}
+
+/* ---------------- Exports ---------------- */
+
+function baseName(s) {
+  const d = new Date(s.createdAt);
+  const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`;
+  const t = (s.title || 'screening').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'screening';
+  return `${t}_${stamp}`;
+}
+
+function csvCell(v) {
+  const x = String(v ?? '');
+  return /[";\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
+}
+
+function buildCSV(s) {
+  const rows = [['N°', 'TC', 'TC fin', 'Durée (s)', 'Commentaire', 'Position dans l’audio']];
+  s.segments.forEach((seg, i) => {
+    rows.push([
+      i + 1,
+      segTC(s, seg),
+      segTC(s, seg, 'end'),
+      (seg.end - seg.start).toFixed(1).replace('.', ','),
+      (seg.text || '').trim(),
+      formatClock(seg.start - s.recStart, 1),
+    ]);
+  });
+  // Semicolons + BOM: opens cleanly in French Excel, Numbers and Google Sheets.
+  return new Blob(['﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+}
+
+async function buildAudio(s) {
+  const chunks = (await all('chunks', sidRange(s.id))).sort((a, b) => a.i - b.i);
+  if (chunks.length === 0) throw new Error('aucun audio sauvegardé');
+  return new Blob(chunks.map((c) => c.buf), { type: s.mime.split(';')[0] || 'audio/mp4' });
+}
+
+// Broadcast WAV (16 kHz mono) with a timecode start, for Resolve / Avid / Premiere.
+// Contains the pop (a few seconds around it) and every comment, at their exact position.
+async function buildWav(s) {
+  const total = Math.max(1, Math.round(s.duration * SR16));
+  const pcms = await all('pcm', sidRange(s.id));
+  const items = [];
+  for (const p of pcms) {
+    if (p.seg === 0) { if (s.popClip) items.push({ at: Math.round((s.popClip.start - s.recStart) * SR16), pcm: p.pcm }); continue; }
+    const seg = s.segments.find((x) => x.id === p.seg);
+    if (seg) items.push({ at: Math.round((seg.start - s.recStart) * SR16), pcm: p.pcm });
+  }
+  items.sort((a, b) => a.at - b.at);
+
+  const startFrames = tcFramesAt(s.recStart, s.syncs, s.rate, s.offsetFrames);
+  const startSeconds = Math.max(0, startFrames / rateOf(s.rate).fps);
+  const timeRef = Math.round(startSeconds * SR16);
+
+  const bext = new Uint8Array(602);
+  const bv = new DataView(bext.buffer);
+  const enc = new TextEncoder();
+  bext.set(enc.encode(('Screening Notes ' + (s.title || '')).slice(0, 255)), 0);
+  bext.set(enc.encode('Screening Notes'), 256);
+  const d = new Date(s.createdAt);
+  bext.set(enc.encode(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`), 320);
+  bext.set(enc.encode(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`), 330);
+  bv.setUint32(338, timeRef >>> 0, true);
+  bv.setUint32(342, Math.floor(timeRef / 4294967296), true);
+  bv.setUint16(346, 1, true);
+
+  const dataBytes = total * 2;
+  const head = new ArrayBuffer(12 + 8 + 602 + 8 + 16 + 8);
+  const v = new DataView(head);
+  let o = 0;
+  const str = (x) => { for (let i = 0; i < x.length; i++) v.setUint8(o++, x.charCodeAt(i)); };
+  const u32 = (x) => { v.setUint32(o, x, true); o += 4; };
+  const u16 = (x) => { v.setUint16(o, x, true); o += 2; };
+  str('RIFF'); u32(4 + 8 + 602 + 8 + 16 + 8 + dataBytes); str('WAVE');
+  str('bext'); u32(602); new Uint8Array(head, o, 602).set(bext); o += 602;
+  str('fmt '); u32(16); u16(1); u16(1); u32(SR16); u32(SR16 * 2); u16(2); u16(16);
+  str('data'); u32(dataBytes);
+
+  const parts = [head];
+  const zeros = new Uint8Array(SR16 * 2 * 4); // 4 s of silence, reused
+  let pos = 0;
+  const pushSilence = (n) => {
+    while (n > 0) { const k = Math.min(n, zeros.length / 2); parts.push(k * 2 === zeros.length ? zeros : zeros.subarray(0, k * 2)); n -= k; }
+  };
+  for (const it of items) {
+    let at = Math.max(it.at, pos);
+    if (at >= total) break;
+    const skip = at - it.at;
+    pushSilence(at - pos);
+    const n = Math.min(it.pcm.length - skip, total - at);
+    if (n <= 0) continue;
+    const pcm16 = new Int16Array(n);
+    for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, it.pcm[i + skip])); pcm16[i] = x < 0 ? x * 32768 : x * 32767; }
+    parts.push(pcm16);
+    pos = at + n;
+  }
+  pushSilence(total - pos);
+  return new Blob(parts, { type: 'audio/wav' });
+}
+
+async function deliver(files) {
+  const isMobile = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isMobile && navigator.canShare) {
+    const list = files.map(({ blob, name }) => new File([blob], name, { type: blob.type }));
+    if (navigator.canShare({ files: list })) {
+      try { await navigator.share({ files: list }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    }
+  }
+  for (const { blob, name } of files) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 60000);
+  }
+}
+
+async function exportWith(fn) {
+  $('sErr').textContent = '';
+  try { await fn(); } catch (e) { $('sErr').textContent = 'Export impossible : ' + (e.message || e); }
+}
+
+/* ---------------- Transcription ---------------- */
+
+const HALLUCINATIONS = /sous-titr|amara\.org|merci d'avoir regardé|merci de votre attention|abonnez-vous|radio-canada|^\W*$|^(\s*\.\s*)+$|^\s*\[.*\]\s*$|^\s*\(.*\)\s*$|♪/i;
+
+function cleanText(t) {
+  const x = (t || '').replace(/\s+/g, ' ').trim();
+  return HALLUCINATIONS.test(x) ? '' : x;
+}
+
+let worker = null;
+let workerModel = null;
+const pendingJobs = new Map();
+function getWorker() {
+  if (!worker) {
+    worker = new Worker('whisper-worker.js', { type: 'module' });
+    worker.onmessage = (ev) => {
+      const m = ev.data;
+      if (m.type === 'download') {
+        const pct = m.total ? Math.round((m.loaded / m.total) * 100) : Math.round(m.progress || 0);
+        $('trStatus').textContent = `Téléchargement du modèle (une seule fois) : ${pct} %`;
+        bar(m.total ? m.loaded / m.total : (m.progress || 0) / 100);
+      } else if (m.type === 'ready') {
+        $('trStatus').textContent = 'Modèle prêt (' + (m.device === 'webgpu' ? 'GPU' : 'processeur') + ').';
+      } else if (m.type === 'result' || m.type === 'error') {
+        const job = pendingJobs.get(m.id);
+        if (!job) { if (m.type === 'error') $('sErr').textContent = m.message; return; }
+        pendingJobs.delete(m.id);
+        m.type === 'result' ? job.resolve(m.text) : job.reject(new Error(m.message));
+      }
+    };
+    worker.onerror = (e) => { $('sErr').textContent = 'Erreur du moteur de transcription : ' + (e.message || 'inconnue'); };
+  }
+  return worker;
+}
+let jobId = 0;
+function localTranscribe(model, audio) {
+  const w = getWorker();
+  const id = ++jobId;
+  return new Promise((resolve, reject) => {
+    pendingJobs.set(id, { resolve, reject });
+    w.postMessage({ type: 'transcribe', id, model, audio, language: 'french' });
+  });
+}
+
+function wavFromPcm(pcm) {
+  const n = pcm.length;
+  const buf = new ArrayBuffer(44 + n * 2);
+  const v = new DataView(buf);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR16, true); v.setUint32(28, SR16 * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, pcm[i])); v.setInt16(44 + i * 2, x < 0 ? x * 32768 : x * 32767, true); }
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+async function openaiTranscribe(key, pcm) {
+  const fd = new FormData();
+  fd.append('file', wavFromPcm(pcm), 'comment.wav');
+  fd.append('model', 'gpt-4o-transcribe');
+  fd.append('language', 'fr');
+  fd.append('response_format', 'json');
+  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
+    method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd,
+  });
+  if (!res.ok) {
+    let msg = res.status + '';
+    try { const j = await res.json(); msg = (j.error && j.error.message) || msg; } catch (_) { /* ignore */ }
+    throw new Error(res.status === 401 ? 'clé OpenAI refusée' : msg);
+  }
+  const j = await res.json();
+  return j.text || '';
+}
+
+function bar(p) {
+  $('trProgress').hidden = false;
+  $('trProgress').firstChild.style.width = Math.round(Math.max(0, Math.min(1, p)) * 100) + '%';
+}
+
+let transcribing = false;
+async function transcribe() {
+  if (transcribing || !cur) return;
+  const s = cur;
+  const engine = ls('engine', 'local-small');
+  const key = ls('apiKey', '');
+  $('sErr').textContent = '';
+  if (engine === 'openai' && !key) {
+    $('sErr').textContent = 'Ajoute ta clé OpenAI dans « Réglages de transcription » (écran d’accueil), ou choisis la transcription sur le téléphone.';
+    return;
+  }
+  let todo = s.segments.filter((x) => x.status === 'new' || x.status === 'error');
+  if (todo.length === 0) {
+    if (!confirm('Tout est déjà transcrit. Retranscrire tous les commentaires (tes corrections seront remplacées) ?')) return;
+    todo = s.segments.slice();
+  }
+  transcribing = true;
+  $('trBtn').disabled = true;
+  bar(0);
+  const model = engine === 'local-base' ? 'onnx-community/whisper-base' : 'onnx-community/whisper-small';
+  if (engine !== 'openai') $('trStatus').textContent = 'Chargement du modèle…';
+  let done = 0, failed = 0;
+  try {
+    for (const seg of todo) {
+      const r = await get('pcm', [s.id, seg.id]);
+      if (!r || r.pcm.length < SR16 * 0.25 || (seg.rms ?? 1) < 0.0015) {
+        seg.text = ''; seg.status = 'empty';
+      } else {
+        $('trStatus').textContent = `Transcription ${done + 1} / ${todo.length}…`;
+        try {
+          const audio = normalize(r.pcm);
+          const text = engine === 'openai' ? await openaiTranscribe(key, audio) : await localTranscribe(model, audio);
+          seg.text = cleanText(text);
+          seg.status = seg.text ? 'done' : 'empty';
+        } catch (e) {
+          seg.status = 'error';
+          failed++;
+          $('sErr').textContent = 'Erreur : ' + (e.message || e);
+          if (engine === 'openai' && /clé/.test(e.message)) break;
+        }
+      }
+      done++;
+      bar(done / todo.length);
+      await put('sessions', s);
+      renderSession();
+    }
+    $('trStatus').textContent = failed ? `${done - failed} transcrits, ${failed} en erreur (relance « Transcrire » pour réessayer).` : 'Transcription terminée. Tu peux corriger le texte avant d’exporter.';
+  } finally {
+    transcribing = false;
+    $('trBtn').disabled = false;
+    renderSession();
+  }
+}
+
+/* ---------------- Wiring ---------------- */
+
+function initSession() {
+  $('back').onclick = async () => { cur = null; show('setup'); await renderSessions(); };
+  $('trBtn').onclick = () => transcribe();
+  $('dlCsv').onclick = () => exportWith(async () => deliver([{ blob: buildCSV(cur), name: baseName(cur) + '.csv' }]));
+  $('dlAudio').onclick = () => exportWith(async () => deliver([{ blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext }]));
+  $('dlWav').onclick = () => exportWith(async () => deliver([{ blob: await buildWav(cur), name: baseName(cur) + '_TC.wav' }]));
+  $('dlJson').onclick = () => exportWith(async () => {
+    const s = cur;
+    const out = {
+      title: s.title, createdAt: s.createdAt, rate: s.rate, popTC: s.popTC, offsetFrames: s.offsetFrames,
+      duration: s.duration, syncs: s.syncs.map((x) => ({ audioSeconds: x.t - s.recStart, tc: formatTC(x.frames, s.rate), auto: x.auto })),
+      comments: s.segments.map((seg, i) => ({ n: i + 1, tc: segTC(s, seg), tcOut: segTC(s, seg, 'end'), audioStart: seg.start - s.recStart, audioEnd: seg.end - s.recStart, text: seg.text })),
+    };
+    await deliver([{ blob: new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), name: baseName(s) + '.json' }]);
+  });
+  $('shareAll').onclick = () => exportWith(async () => deliver([
+    { blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext },
+    { blob: buildCSV(cur), name: baseName(cur) + '.csv' },
+  ]));
+  const shift = async (d) => { cur.offsetFrames += d; await put('sessions', cur); renderSession(); };
+  $('offMinus').onclick = () => shift(-1);
+  $('offPlus').onclick = () => shift(1);
+  $('delBtn').onclick = async () => {
+    if (!confirm('Supprimer ce screening, son audio et ses commentaires ? C’est définitif.')) return;
+    await del('chunks', sidRange(cur.id));
+    await del('pcm', sidRange(cur.id));
+    await del('sessions', cur.id);
+    cur = null;
+    show('setup');
+    renderSessions();
+  };
+}
+
+initSettings();
+initLive();
+initSession();
+$('recBtn').onclick = () => startRecording();
+renderSessions();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+
+// Test hook (used by the automated browser test only).
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildWav, buildAudio, openSession, stopRecording };
