@@ -69,7 +69,11 @@ input[type=range] { width: 100%; accent-color: #555; }
 .list li { border-top: 1px solid var(--line); }
 .list li:last-child { border-bottom: 1px solid var(--line); }
 .sess { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 14px 2px; background: none; border: 0; text-align: left; }
-.sess small { color: var(--muted); white-space: nowrap; }
+.sess small { color: var(--muted); text-align: right; }
+.sess-row { display: flex; align-items: center; gap: 4px; }
+.sess-row .sess { flex: 1; min-width: 0; }
+.trash { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; border-radius: 10px; }
+.trash:active { color: #c55; background: #150808; }
 .empty { color: var(--muted); font-size: 14px; }
 details { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 4px; }
 summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
@@ -168,6 +172,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <p id="setupErr" class="err" role="alert"></p>
 
     <h2>Screenings enregistrés</h2>
+    <p id="storageInfo" class="hint" style="margin:-4px 0 10px"></p>
     <ul id="sessions" class="list"></ul>
 
     <details id="trSettings">
@@ -223,12 +228,17 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 
     <div class="btns">
       <button id="trBtn" class="btn primary" type="button">Transcrire</button>
-      <button id="shareAll" class="btn" type="button">Partager audio + CSV</button>
+      <button id="shareAll" class="btn" type="button">Partager WAV + CSV</button>
+      <button id="dlWav" class="btn" type="button">WAV Pro Tools (calé au TC)</button>
       <button id="dlCsv" class="btn" type="button">CSV</button>
-      <button id="dlAudio" class="btn" type="button">Audio</button>
-      <button id="dlWav" class="btn" type="button">WAV avec TC (montage)</button>
-      <button id="dlJson" class="btn" type="button">Données (JSON)</button>
     </div>
+    <details id="moreExports" style="margin-top:10px">
+      <summary>Autres exports</summary>
+      <div class="btns">
+        <button id="dlAudio" class="btn" type="button">Audio compressé (original)</button>
+        <button id="dlJson" class="btn" type="button">Données (JSON)</button>
+      </div>
+    </details>
     <div id="trProgress" class="progress" hidden><i></i></div>
     <p id="trStatus" class="hint"></p>
     <p id="sErr" class="err" role="alert"></p>

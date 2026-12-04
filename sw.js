@@ -1,8 +1,8 @@
 // Offline cache for the app shell. Bump VERSION on every release.
-const VERSION = 'sn-v4';
+const VERSION = 'sn-v5';
 const SHELL = [
   './', 'index.html', 'app.js', 'tc.js', 'worklet.js', 'whisper-worker.js',
-  'manifest.webmanifest', 'keepawake.mp4',
+  'wav-writer.js', 'manifest.webmanifest', 'keepawake.mp4',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 

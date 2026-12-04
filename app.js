@@ -173,6 +173,8 @@ class PopDetector {
     this.preRms = 0;
     this.prevRatio = 0;
     this.prevRms = 0;
+    this.prev2Rms = 0;
+    this.prevW = new Float32Array(this.N); // previous window's samples, to find the exact onset
     this.runBuf = new Float32Array(Math.round(sr * 0.12));
     this.runLen = 0;
     this.minRun = Math.max(1, Math.floor(100 / fps) - 1); // full 10 ms windows inside one frame, minus one
@@ -209,8 +211,14 @@ class PopDetector {
     let result = null;
     if (tonal) {
       if (this.run === 0) {
-        this.runStart = this.prevRatio > 0.3 ? this.wStart - 0.005 : this.wStart;
-        this.preRms = this.prevRms;
+        // Exact onset: first sample (in the previous or this window) above 30 % of the tone's peak.
+        const thr = 0.3 * Math.SQRT2 * rms;
+        let k = null;
+        for (let i = 0; i < N && k === null; i++) if (Math.abs(this.prevW[i]) > thr) k = i - N;
+        for (let i = 0; i < N && k === null; i++) if (Math.abs(w[i]) > thr) k = i;
+        this.runStart = this.wStart + (k === null ? 0 : k) / sr;
+        // The window just before may already hold the start of the pop: also look one further back.
+        this.preRms = Math.min(this.prevRms, this.prev2Rms);
         this.runPeak = 0;
         this.runLen = 0;
       }
@@ -226,7 +234,9 @@ class PopDetector {
       this.floor = rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.998 + rms * 0.002;
     }
     this.prevRatio = ratio;
+    this.prev2Rms = this.prevRms;
     this.prevRms = rms;
+    this.prevW.set(w);
     return result;
   }
   confirm() {
@@ -266,6 +276,57 @@ function pickMime() {
   if (typeof MediaRecorder === 'undefined') return null;
   for (const [m, ext] of opts) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(m)) return { mime: m, ext };
   return { mime: '', ext: 'm4a' };
+}
+
+// A continuous sample stream with a short history (ring), indexed on the recording clock.
+class Tape {
+  constructor(rate, ringSeconds) { this.rate = rate; this.ring = new Float32Array(Math.round(rate * ringSeconds)); this.g = 0; this.t0 = null; }
+  push(out, tStart) {
+    if (this.t0 === null) this.t0 = tStart;
+    const g0 = this.g, ring = this.ring, L = ring.length;
+    for (let j = 0; j < out.length; j++) ring[(g0 + j) % L] = out[j];
+    this.g += out.length;
+    return g0;
+  }
+  idx(t) { return Math.round((t - this.t0) * this.rate); }
+  time(g) { return this.t0 + g / this.rate; }
+  read(a, b) {
+    a = Math.max(a, this.g - this.ring.length, 0);
+    const out = new Float32Array(Math.max(0, b - a));
+    for (let g = a; g < b; g++) out[g - a] = this.ring[g % this.ring.length];
+    return { from: a, data: out };
+  }
+}
+
+// A piece of a tape being kept: from sample gs up to ge (null while still open).
+function capture(tape, gs, ge = null, withHistory = false) {
+  const cap = { gs, ge, next: gs, parts: [] };
+  if (withHistory && tape.t0 !== null) {
+    const { from, data } = tape.read(gs, ge === null ? tape.g : Math.min(ge, tape.g));
+    cap.gs = from;
+    if (data.length) cap.parts.push(data);
+    cap.next = from + data.length;
+  }
+  return cap;
+}
+function capFeed(cap, out, g0) {
+  const a = Math.max(g0, cap.next);
+  const b = cap.ge === null ? g0 + out.length : Math.min(g0 + out.length, cap.ge);
+  if (b > a) { cap.parts.push(out.slice(a - g0, b - g0)); cap.next = b; }
+}
+const capDone = (cap, tape) => cap.ge !== null && tape.g >= cap.ge;
+function capJoin(cap) {
+  let n = 0;
+  for (const p of cap.parts) n += p.length;
+  const out = new Float32Array(n);
+  let o = 0;
+  for (const p of cap.parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+function toInt16(f) {
+  const out = new Int16Array(f.length);
+  for (let i = 0; i < f.length; i++) { const x = Math.max(-1, Math.min(1, f[i])); out[i] = x < 0 ? x * 32768 : x * 32767; }
+  return out;
 }
 
 /* ---------------- Recording ---------------- */
@@ -358,9 +419,8 @@ async function startRecording() {
     ctx, stream, src, gate, dest, tap, mr, session,
     resampler: new Resampler(ctx.sampleRate),
     det: new PopDetector(ctx.sampleRate, rateOf(settings.rate).fps),
-    g16: 0, // number of 16 kHz samples produced so far
-    t16: null, // recording-clock time of 16 kHz sample #0
-    ring: new Float32Array(SR16 * 10),
+    lo: new Tape(SR16, 10), // 16 kHz, for transcription
+    hi: new Tape(ctx.sampleRate, 10), // full quality, for the WAV
     phase: 'wait',
     open: false,
     pointers: new Set(),
@@ -382,6 +442,7 @@ async function startRecording() {
     rec && (rec.saveQueue = rec.saveQueue.then(async () => {
       const buf = await blob.arrayBuffer();
       await put('chunks', { sid: session.id, i, buf });
+      session.bytes = (session.bytes || 0) + buf.byteLength;
       session.duration = ctx.currentTime - (session.recStart ?? ctx.currentTime);
       await put('sessions', session);
     }).catch((e) => warn('Sauvegarde impossible : ' + (e.message || e))));
@@ -405,31 +466,27 @@ function onBlock(frame, samples) {
     if (hit !== null && rec.session.syncMode !== 'manual') setPop(hit, true);
   }
 
-  // 16 kHz stream (ring buffer for the pop clip, plus the current comment).
+  const gHi = rec.hi.push(samples, t0);
   const { out, offset } = rec.resampler.push(samples);
-  if (out.length === 0) return;
-  if (rec.t16 === null) rec.t16 = t0 + offset / rec.ctx.sampleRate;
-  const g0 = rec.g16;
-  const ring = rec.ring;
-  for (let j = 0; j < out.length; j++) ring[(g0 + j) % ring.length] = out[j];
-  rec.g16 += out.length;
+  const gLo = out.length ? rec.lo.push(out, t0 + offset / rec.ctx.sampleRate) : rec.lo.g;
 
-  if (rec.cur) {
-    const c = rec.cur;
-    const gs = Math.max(g0, Math.round((c.start - rec.t16) * SR16));
-    const ge = c.end === null ? rec.g16 : Math.min(rec.g16, Math.round((c.end - rec.t16) * SR16));
-    if (ge > gs) c.parts.push(out.slice(gs - g0, ge - g0));
-    if (c.end !== null && rec.g16 >= Math.round((c.end - rec.t16) * SR16)) finishSegment();
+  for (const c of [rec.cur, rec.clip]) {
+    if (!c) continue;
+    if (c.end !== null && c.lo.ge === null) { c.lo.ge = rec.lo.idx(c.end); c.hi.ge = rec.hi.idx(c.end); }
+    capFeed(c.hi, samples, gHi);
+    if (out.length) capFeed(c.lo, out, gLo);
   }
-  if (rec.clip) fillClip(out, g0);
+  if (rec.cur && capDone(rec.cur.lo, rec.lo) && capDone(rec.cur.hi, rec.hi)) finishSegment();
+  if (rec.clip && capDone(rec.clip.lo, rec.lo) && capDone(rec.clip.hi, rec.hi)) finishClip();
 }
 
-function readRing(a, b) {
-  const ring = rec.ring;
-  a = Math.max(a, rec.g16 - ring.length, 0);
-  const out = new Float32Array(Math.max(0, b - a));
-  for (let g = a; g < b; g++) out[g - a] = ring[g % ring.length];
-  return { from: a, data: out };
+// Starts keeping both tapes from time t (history included when t is in the past).
+function startCapture(t, end = null) {
+  const c = { start: t, end };
+  c.lo = capture(rec.lo, rec.lo.t0 === null ? 0 : Math.max(0, rec.lo.idx(t)), null, true);
+  c.hi = capture(rec.hi, rec.hi.t0 === null ? 0 : Math.max(0, rec.hi.idx(t)), null, true);
+  if (rec.lo.t0 !== null) c.start = rec.lo.time(c.lo.gs);
+  return c;
 }
 
 function setPop(t, auto) {
@@ -444,29 +501,28 @@ function setPop(t, auto) {
   buzz(30);
   if (auto) warn('Pop détecté. Faux pop ? Appui long sur le TC pour te recaler.');
   // Keep ~6 s before and 3 s after the pop, to check the sync in an editor.
-  if (!s.popClip) {
-    const gs = Math.max(0, Math.round((t - 6 - rec.t16) * SR16));
-    const ge = Math.round((t + 3 - rec.t16) * SR16);
-    const { from, data } = readRing(gs, Math.min(ge, rec.g16));
-    const buf = new Float32Array(ge - from);
-    buf.set(data, 0);
-    rec.clip = { from, ge, buf, filled: from + data.length };
-    s.popClip = { start: rec.t16 + from / SR16, length: ge - from };
+  if (!s.popClip && rec.lo.t0 !== null) {
+    rec.clip = startCapture(t - 6, t + 3);
+    s.popClip = { start: rec.clip.start };
   }
   save();
   renderLive();
 }
 
-function fillClip(out, g0) {
+function finishClip() {
   const c = rec.clip;
-  const a = Math.max(c.filled, g0), b = Math.min(c.ge, g0 + out.length);
-  if (b > a) c.buf.set(out.subarray(a - g0, b - g0), a - c.from);
-  c.filled = Math.max(c.filled, b);
-  if (c.filled >= c.ge) {
-    rec.clip = null;
-    const sid = rec.session.id;
-    put('pcm', { sid, seg: 0, pcm: c.buf }).catch(() => {});
-  }
+  rec.clip = null;
+  return saveCapture(rec.session.id, 0, c);
+}
+
+function saveCapture(sid, seg, c) {
+  const pcm = capJoin(c.lo);
+  const hi = toInt16(capJoin(c.hi));
+  const bytes = pcm.byteLength + hi.byteLength;
+  rec.session.bytes = (rec.session.bytes || 0) + bytes;
+  return put('pcm', { sid, seg, pcm, hi, hiRate: rec.hi.rate, hiStart: rec.hi.time(c.hi.gs) })
+    .then(() => pcm)
+    .catch((err) => { warn('Sauvegarde impossible : ' + err.message); return pcm; });
 }
 
 function openMic() {
@@ -476,7 +532,8 @@ function openMic() {
   const now = rec.ctx.currentTime;
   rec.gate.gain.cancelScheduledValues(now);
   rec.gate.gain.setTargetAtTime(1, now, 0.004);
-  rec.cur = { id: rec.nextSeg++, start: now, end: null, parts: [] };
+  rec.cur = startCapture(now);
+  rec.cur.id = rec.nextSeg++;
   setOpenUI(true);
   buzz(12);
 }
@@ -499,17 +556,13 @@ function closeMic(immediate) {
 function finishSegment() {
   const c = rec.cur;
   rec.cur = null;
-  let n = 0;
-  for (const p of c.parts) n += p.length;
-  const pcm = new Float32Array(n);
-  let o = 0;
-  for (const p of c.parts) { pcm.set(p, o); o += p.length; }
+  const pcm = capJoin(c.lo);
   let e = 0;
   for (let i = 0; i < pcm.length; i++) e += pcm[i] * pcm[i];
   const rms = pcm.length ? Math.sqrt(e / pcm.length) : 0;
   const s = rec.session;
   s.segments.push({ id: c.id, start: c.start, end: c.end, rms, text: '', status: 'new' });
-  put('pcm', { sid: s.id, seg: c.id, pcm }).catch((err) => warn('Sauvegarde impossible : ' + err.message));
+  saveCapture(s.id, c.id, c);
   save();
   renderLive();
 }
@@ -530,7 +583,7 @@ async function stopRecording() {
   // Let the last comment's audio arrive.
   await new Promise((res) => setTimeout(res, 250));
   if (r.cur) { if (r.cur.end === null) r.cur.end = r.ctx.currentTime; finishSegment(); }
-  if (r.clip) { const c = r.clip; r.clip = null; await put('pcm', { sid: s.id, seg: 0, pcm: c.buf }).catch(() => {}); }
+  if (r.clip) await finishClip();
   s.duration = r.ctx.currentTime - s.recStart;
   await new Promise((res) => {
     if (r.mr.state === 'inactive') return res();
@@ -767,6 +820,52 @@ function initLive() {
 
 /* ---------------- Session list & view ---------------- */
 
+function fmtBytes(n) {
+  if (!n) return '0 Mo';
+  if (n >= 1e9) return (n / 1e9).toFixed(1).replace('.', ',') + ' Go';
+  if (n >= 1e6) return Math.round(n / 1e6) + ' Mo';
+  return Math.max(1, Math.round(n / 1e3)) + ' ko';
+}
+
+// Size on the phone of one screening (computed once for older recordings, then kept).
+async function sessionBytes(s) {
+  if (typeof s.bytes === 'number' && s.bytesChecked) return s.bytes;
+  const d = await db();
+  const total = await new Promise((resolve, reject) => {
+    let n = 0;
+    const tx = d.transaction(['chunks', 'pcm'], 'readonly');
+    const walk = (name, size) => {
+      const req = tx.objectStore(name).openCursor(sidRange(s.id));
+      req.onsuccess = () => { const c = req.result; if (c) { n += size(c.value); c.continue(); } };
+    };
+    walk('chunks', (v) => v.buf.byteLength);
+    walk('pcm', (v) => (v.pcm ? v.pcm.byteLength : 0) + (v.hi ? v.hi.byteLength : 0));
+    tx.oncomplete = () => resolve(n);
+    tx.onerror = () => reject(tx.error);
+  });
+  s.bytes = total;
+  if (s.state === 'done') { s.bytesChecked = true; await put('sessions', s); }
+  return total;
+}
+
+async function deleteSession(s) {
+  await del('chunks', sidRange(s.id));
+  await del('pcm', sidRange(s.id));
+  await del('sessions', s.id);
+  await clearExports();
+}
+
+async function renderStorage(total) {
+  let line = 'Enregistrements : ' + fmtBytes(total);
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const est = await navigator.storage.estimate();
+      if (est.quota) line += ` · espace disponible pour l’app : ${fmtBytes(Math.max(0, est.quota - (est.usage || 0)))}`;
+    }
+  } catch (_) { /* ignore */ }
+  $('storageInfo').textContent = line;
+}
+
 async function renderSessions() {
   const list = $('sessions');
   const sessions = (await all('sessions')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -777,23 +876,41 @@ async function renderSessions() {
     li.style.border = '0';
     li.textContent = 'Aucun pour l’instant.';
     list.appendChild(li);
+    renderStorage(0);
     return;
   }
+  let total = 0;
   for (const s of sessions) {
     if (rec && rec.session.id === s.id) continue;
     const li = document.createElement('li');
+    li.className = 'sess-row';
     const b = document.createElement('button');
     b.className = 'sess';
     const name = document.createElement('span');
     name.textContent = s.title || 'Screening';
     const meta = document.createElement('small');
     const d = new Date(s.createdAt);
-    meta.textContent = `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · ${s.segments.length} comm.` + (s.state === 'recording' ? ' · interrompu' : '');
+    const base = `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · ${s.segments.length} comm.` + (s.state === 'recording' ? ' · interrompu' : '');
+    meta.textContent = base;
     b.append(name, meta);
     b.onclick = () => openSession(s.id);
-    li.appendChild(b);
+    const trash = document.createElement('button');
+    trash.className = 'trash';
+    trash.type = 'button';
+    trash.setAttribute('aria-label', 'Supprimer');
+    trash.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
+    trash.onclick = async () => {
+      if (!confirm(`Supprimer « ${s.title || 'Screening'} » (${fmtBytes(s.bytes)}) : audio et commentaires ? C’est définitif.`)) return;
+      await deleteSession(s);
+      renderSessions();
+    };
+    li.append(b, trash);
     list.appendChild(li);
+    const n = await sessionBytes(s);
+    total += n;
+    meta.textContent = base + ' · ' + fmtBytes(n);
   }
+  renderStorage(total);
 }
 
 let cur = null; // session open in the session view
@@ -934,22 +1051,76 @@ async function buildAudio(s) {
   return new Blob(chunks.map((c) => c.buf), { type: s.mime.split(';')[0] || 'audio/mp4' });
 }
 
-// Broadcast WAV (16 kHz mono) with a timecode start, for Resolve / Avid / Premiere.
-// Contains the pop (a few seconds around it) and every comment, at their exact position.
-async function buildWav(s) {
-  const total = Math.max(1, Math.round(s.duration * SR16));
-  const pcms = await all('pcm', sidRange(s.id));
+// Where a big export is written: a file in the phone's private storage when possible,
+// otherwise an in-memory Blob.
+async function makeSink(name) {
+  if (navigator.storage && navigator.storage.getDirectory && typeof Worker !== 'undefined') {
+    try {
+      const w = new Worker('wav-writer.js');
+      let onMsg;
+      const next = () => new Promise((res, rej) => { onMsg = (m) => (m.type === 'error' ? rej(new Error(m.message)) : res(m)); });
+      w.onmessage = (e) => onMsg && onMsg(e.data);
+      let p = next();
+      w.postMessage({ type: 'open', name });
+      await Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 5000))]);
+      let failed = null;
+      onMsg = (m) => { if (m.type === 'error') failed = new Error(m.message); };
+      return {
+        write(view) { const b = view.buffer.slice(view.byteOffset, view.byteOffset + view.byteLength); w.postMessage({ type: 'write', buf: b }, [b]); },
+        zeros(bytes) { if (bytes > 0) w.postMessage({ type: 'zeros', bytes }); },
+        async finish(type) {
+          if (failed) throw failed;
+          p = next();
+          w.postMessage({ type: 'close' });
+          await p;
+          w.terminate();
+          const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('exports');
+          const file = await (await dir.getFileHandle(name)).getFile();
+          return new File([file], name, { type });
+        },
+      };
+    } catch (_) { /* fall back to memory */ }
+  }
+  const parts = [];
+  const zero = new Uint8Array(1 << 20);
+  return {
+    write(view) { parts.push(view.slice ? view.slice() : view); },
+    zeros(bytes) { while (bytes > 0) { const k = Math.min(bytes, zero.length); parts.push(k === zero.length ? zero : zero.subarray(0, k)); bytes -= k; } },
+    async finish(type) { return new Blob(parts, { type }); },
+  };
+}
+
+async function clearExports() {
+  try {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry('exports', { recursive: true });
+  } catch (_) { /* nothing to clear */ }
+}
+
+// Broadcast WAV (BWF) for Pro Tools / Resolve / Avid: one file for the whole screening,
+// mono 16-bit at the phone's native rate (usually 48 kHz), with the timecode of its first
+// sample stored in the file. In Pro Tools: Import, then Spot to the original time stamp.
+// It holds the pop (a few seconds around it) and every comment at its exact position.
+async function buildWav(s, name) {
+  const recs = await all('pcm', sidRange(s.id));
+  const useHi = recs.length > 0 && recs.every((p) => p.hi && p.hiRate === recs[0].hiRate);
+  const rate = useHi ? recs[0].hiRate : SR16;
+  const total = Math.max(1, Math.round(s.duration * rate));
   const items = [];
-  for (const p of pcms) {
-    if (p.seg === 0) { if (s.popClip) items.push({ at: Math.round((s.popClip.start - s.recStart) * SR16), pcm: p.pcm }); continue; }
-    const seg = s.segments.find((x) => x.id === p.seg);
-    if (seg) items.push({ at: Math.round((seg.start - s.recStart) * SR16), pcm: p.pcm });
+  for (const p of recs) {
+    let at;
+    if (useHi) at = Math.round((p.hiStart - s.recStart) * rate);
+    else if (p.seg === 0) { if (!s.popClip) continue; at = Math.round((s.popClip.start - s.recStart) * rate); }
+    else { const seg = s.segments.find((x) => x.id === p.seg); if (!seg) continue; at = Math.round((seg.start - s.recStart) * rate); }
+    items.push({ at, data: useHi ? p.hi : toInt16(p.pcm) });
   }
   items.sort((a, b) => a.at - b.at);
 
-  const startFrames = tcFramesAt(s.recStart, s.syncs, s.rate, s.offsetFrames);
-  const startSeconds = Math.max(0, startFrames / rateOf(s.rate).fps);
-  const timeRef = Math.round(startSeconds * SR16);
+  // Exact (not frame-rounded) TC of the file's first sample, from the sync point that governs it.
+  let sy = s.syncs[0];
+  for (const c of s.syncs) if (c.t <= s.recStart) sy = c;
+  const startSeconds = (sy.frames + s.offsetFrames) / rateOf(s.rate).fps + (s.recStart - sy.t);
+  const timeRef = Math.round(Math.max(0, startSeconds) * rate);
 
   const bext = new Uint8Array(602);
   const bv = new DataView(bext.buffer);
@@ -957,8 +1128,9 @@ async function buildWav(s) {
   bext.set(enc.encode(('Screening Notes ' + (s.title || '')).slice(0, 255)), 0);
   bext.set(enc.encode('Screening Notes'), 256);
   const d = new Date(s.createdAt);
-  bext.set(enc.encode(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`), 320);
-  bext.set(enc.encode(`${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`), 330);
+  const p2 = (x) => String(x).padStart(2, '0');
+  bext.set(enc.encode(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`), 320);
+  bext.set(enc.encode(`${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`), 330);
   bv.setUint32(338, timeRef >>> 0, true);
   bv.setUint32(342, Math.floor(timeRef / 4294967296), true);
   bv.setUint16(346, 1, true);
@@ -972,29 +1144,25 @@ async function buildWav(s) {
   const u16 = (x) => { v.setUint16(o, x, true); o += 2; };
   str('RIFF'); u32(4 + 8 + 602 + 8 + 16 + 8 + dataBytes); str('WAVE');
   str('bext'); u32(602); new Uint8Array(head, o, 602).set(bext); o += 602;
-  str('fmt '); u32(16); u16(1); u16(1); u32(SR16); u32(SR16 * 2); u16(2); u16(16);
+  str('fmt '); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
   str('data'); u32(dataBytes);
 
-  const parts = [head];
-  const zeros = new Uint8Array(SR16 * 2 * 4); // 4 s of silence, reused
+  await clearExports(); // keep only one exported WAV on the phone at a time
+  const sink = await makeSink(name);
+  sink.write(new Uint8Array(head));
   let pos = 0;
-  const pushSilence = (n) => {
-    while (n > 0) { const k = Math.min(n, zeros.length / 2); parts.push(k * 2 === zeros.length ? zeros : zeros.subarray(0, k * 2)); n -= k; }
-  };
   for (const it of items) {
-    let at = Math.max(it.at, pos);
+    const at = Math.max(it.at, pos);
     if (at >= total) break;
     const skip = at - it.at;
-    pushSilence(at - pos);
-    const n = Math.min(it.pcm.length - skip, total - at);
+    const n = Math.min(it.data.length - skip, total - at);
     if (n <= 0) continue;
-    const pcm16 = new Int16Array(n);
-    for (let i = 0; i < n; i++) { const x = Math.max(-1, Math.min(1, it.pcm[i + skip])); pcm16[i] = x < 0 ? x * 32768 : x * 32767; }
-    parts.push(pcm16);
+    sink.zeros((at - pos) * 2);
+    sink.write(it.data.subarray(skip, skip + n));
     pos = at + n;
   }
-  pushSilence(total - pos);
-  return new Blob(parts, { type: 'audio/wav' });
+  sink.zeros((total - pos) * 2);
+  return sink.finish('audio/wav');
 }
 
 async function deliver(files) {
@@ -1015,9 +1183,11 @@ async function deliver(files) {
   }
 }
 
+function deliverStatus(t) { $('trStatus').textContent = t; }
 async function exportWith(fn) {
   $('sErr').textContent = '';
   try { await fn(); } catch (e) { $('sErr').textContent = 'Export impossible : ' + (e.message || e); }
+  if (/^Préparation/.test($('trStatus').textContent)) deliverStatus('');
 }
 
 /* ---------------- Transcription ---------------- */
@@ -1161,7 +1331,7 @@ function initSession() {
   $('trBtn').onclick = () => transcribe();
   $('dlCsv').onclick = () => exportWith(async () => deliver([{ blob: buildCSV(cur), name: baseName(cur) + '.csv' }]));
   $('dlAudio').onclick = () => exportWith(async () => deliver([{ blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext }]));
-  $('dlWav').onclick = () => exportWith(async () => deliver([{ blob: await buildWav(cur), name: baseName(cur) + '_TC.wav' }]));
+  $('dlWav').onclick = () => exportWith(async () => { const name = baseName(cur) + '_TC.wav'; deliverStatus('Préparation du WAV…'); await deliver([{ blob: await buildWav(cur, name), name }]); });
   $('dlJson').onclick = () => exportWith(async () => {
     const s = cur;
     const out = {
@@ -1171,18 +1341,17 @@ function initSession() {
     };
     await deliver([{ blob: new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), name: baseName(s) + '.json' }]);
   });
-  $('shareAll').onclick = () => exportWith(async () => deliver([
-    { blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext },
-    { blob: buildCSV(cur), name: baseName(cur) + '.csv' },
-  ]));
+  $('shareAll').onclick = () => exportWith(async () => {
+    const name = baseName(cur) + '_TC.wav';
+    deliverStatus('Préparation du WAV…');
+    await deliver([{ blob: await buildWav(cur, name), name }, { blob: buildCSV(cur), name: baseName(cur) + '.csv' }]);
+  });
   const shift = async (d) => { cur.offsetFrames += d; await put('sessions', cur); renderSession(); };
   $('offMinus').onclick = () => shift(-1);
   $('offPlus').onclick = () => shift(1);
   $('delBtn').onclick = async () => {
     if (!confirm('Supprimer ce screening, son audio et ses commentaires ? C’est définitif.')) return;
-    await del('chunks', sidRange(cur.id));
-    await del('pcm', sidRange(cur.id));
-    await del('sessions', cur.id);
+    await deleteSession(cur);
     cur = null;
     show('setup');
     renderSessions();
@@ -1194,6 +1363,7 @@ initLive();
 initSession();
 $('recBtn').onclick = () => startRecording();
 renderSessions();
+clearExports();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
