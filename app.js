@@ -1,4 +1,5 @@
 import { RATES, rateOf, parseTC, formatTC, tcFramesAt, formatClock } from './tc.js';
+import { t, setLang, getLang, locale, applyStatic, guessLang } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
 const SR16 = 16000;
@@ -67,7 +68,13 @@ function initSettings() {
     rateSel.appendChild(o);
   }
   rateSel.value = ls('rate', '24');
-  renderSync();
+  setLang(ls('lang', guessLang()));
+  $('commentLang').value = ls('commentLang', '');
+  $('commentLang').onchange = () => lsSet('commentLang', $('commentLang').value);
+  for (const b of $('langSeg').querySelectorAll('button')) {
+    b.onclick = () => { lsSet('lang', b.dataset.lang); applyLang(); };
+  }
+  applyLang();
   $('showTC').checked = ls('showTC', '1') === '1';
   $('dim').value = ls('dim', '0.32');
   $('engine').value = ls('engine', 'local-small');
@@ -89,19 +96,24 @@ function initSettings() {
     b.onclick = () => { lsSet('mode', b.dataset.mode); renderMode(); };
   }
 }
+function applyLang() {
+  setLang(ls('lang', guessLang()));
+  for (const b of $('langSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.lang === getLang());
+  applyStatic();
+  renderSync();
+  renderSessions();
+  if (cur) renderSession();
+}
+
 // The TC field holds the pop TC (auto) or the TC to sync on (manual); each mode remembers its own.
 function tcKey() { return settings.syncMode === 'manual' ? 'syncTC' : 'popTC'; }
 function renderSync() {
   const manual = settings.syncMode === 'manual';
   for (const b of $('syncSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.sync === settings.syncMode);
-  $('popLabel').textContent = manual ? 'TC de synchro (un TC visible à l’image)' : 'TC du pop';
+  $('popLabel').textContent = t(manual ? 'tc_sync' : 'tc_pop');
   $('popTC').value = ls(tcKey(), manual ? '01:00:00:00' : '00:59:58:00');
-  $('syncHint').textContent = manual
-    ? 'Pendant la projection, appuie sur SYNC au moment où ce TC s’affiche à l’image.'
-    : 'L’app détecte le bip du pop (1 kHz). Tu peux aussi toucher l’écran au moment du pop.';
-  $('recHint').textContent = manual
-    ? 'Lance l’enregistrement avant la synchro. Le micro reste ouvert jusqu’à la synchro, puis ne s’ouvre que quand tu touches l’écran.'
-    : 'Lance l’enregistrement avant le pop. Le micro reste ouvert jusqu’au pop, puis ne s’ouvre que quand tu touches l’écran.';
+  $('syncHint').textContent = t(manual ? 'sync_hint_manual' : 'sync_hint_auto');
+  $('recHint').textContent = t(manual ? 'rec_hint_manual' : 'rec_hint_auto');
 }
 function applyDim() { document.documentElement.style.setProperty('--dim', $('dim').value); }
 function renderMode() {
@@ -337,16 +349,16 @@ async function startRecording() {
   $('setupErr').textContent = '';
   const popFrames = normalizePopField($('popTC'));
   if (popFrames === null) {
-    $('setupErr').textContent = (settings.syncMode === 'manual' ? 'TC de synchro' : 'TC du pop') + ' invalide. Format attendu : HH:MM:SS:II.';
+    $('setupErr').textContent = t('err_tc', { what: settings.syncMode === 'manual' ? 'TC' : t('tc_pop') });
     return;
   }
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    $('setupErr').textContent = "Ce navigateur ne donne pas accès au micro. Ouvre l'app en https dans Safari ou Chrome.";
+    $('setupErr').textContent = t('err_no_mic_api');
     return;
   }
   const fmt = pickMime();
   if (!fmt) {
-    $('setupErr').textContent = "Ce navigateur ne sait pas enregistrer l'audio.";
+    $('setupErr').textContent = t('err_no_recorder');
     return;
   }
 
@@ -360,7 +372,7 @@ async function startRecording() {
     });
   } catch (e) {
     ctx.close();
-    $('setupErr').textContent = "Accès au micro refusé. Autorise le micro pour ce site dans les réglages du navigateur, puis réessaie.";
+    $('setupErr').textContent = t('err_mic_denied');
     return;
   }
   try {
@@ -369,7 +381,7 @@ async function startRecording() {
   } catch (e) {
     stream.getTracks().forEach((t) => t.stop());
     ctx.close();
-    $('setupErr').textContent = "Impossible de démarrer l'audio : " + (e.message || e);
+    $('setupErr').textContent = t('err_audio_start', { msg: e.message || e });
     return;
   }
 
@@ -445,10 +457,10 @@ async function startRecording() {
       session.bytes = (session.bytes || 0) + buf.byteLength;
       session.duration = ctx.currentTime - (session.recStart ?? ctx.currentTime);
       await put('sessions', session);
-    }).catch((e) => warn('Sauvegarde impossible : ' + (e.message || e))));
+    }).catch((e) => warn(t('err_save', { msg: e.message || e }))));
   };
   mr.onstart = () => { if (session.recStart === null) session.recStart = ctx.currentTime; };
-  mr.onerror = (e) => warn("Erreur d'enregistrement : " + ((e.error && e.error.message) || 'inconnue'));
+  mr.onerror = (e) => warn(t('err_rec', { msg: (e.error && e.error.message) || t('unknown') }));
   mr.start(CHUNK_MS);
   session.recStart = ctx.currentTime;
   await put('sessions', session);
@@ -489,20 +501,20 @@ function startCapture(t, end = null) {
   return c;
 }
 
-function setPop(t, auto) {
+function setPop(tPop, auto) {
   if (!rec || rec.phase !== 'wait') return;
   const s = rec.session;
-  s.syncs.push({ t, frames: s.pendingSync.frames, auto });
+  s.syncs.push({ t: tPop, frames: s.pendingSync.frames, auto });
   s.syncs.sort((a, b) => a.t - b.t);
   rec.phase = 'live';
   const now = rec.ctx.currentTime;
   rec.gate.gain.cancelScheduledValues(now);
   rec.gate.gain.setTargetAtTime(0, now + 0.3, 0.02); // keep a little room tone after the pop, then mute
   buzz(30);
-  if (auto) warn('Pop détecté. Faux pop ? Appui long sur le TC pour te recaler.');
+  if (auto) warn(t('pop_detected'));
   // Keep ~6 s before and 3 s after the pop, to check the sync in an editor.
   if (!s.popClip && rec.lo.t0 !== null) {
-    rec.clip = startCapture(t - 6, t + 3);
+    rec.clip = startCapture(tPop - 6, tPop + 3);
     s.popClip = { start: rec.clip.start };
   }
   save();
@@ -522,7 +534,7 @@ function saveCapture(sid, seg, c) {
   rec.session.bytes = (rec.session.bytes || 0) + bytes;
   return put('pcm', { sid, seg, pcm, hi, hiRate: rec.hi.rate, hiStart: rec.hi.time(c.hi.gs) })
     .then(() => pcm)
-    .catch((err) => { warn('Sauvegarde impossible : ' + err.message); return pcm; });
+    .catch((err) => { warn(t('err_save', { msg: err.message })); return pcm; });
 }
 
 function openMic() {
@@ -639,12 +651,12 @@ function enterLive() {
     rafId = requestAnimationFrame(tick);
     if (!rec) return;
     const s = rec.session;
-    const t = rec.ctx.currentTime;
+    const now = rec.ctx.currentTime;
     // Detect a stall (screen locked, app in background, phone call).
     const pnow = performance.now();
     if (pnow - rec.lastTick > 2500 && !document.hidden) {
-      s.interruptions.push({ t, gap: (pnow - rec.lastTick) / 1000 });
-      warn('Interruption détectée : vérifie que le TC est toujours juste.');
+      s.interruptions.push({ t: now, gap: (pnow - rec.lastTick) / 1000 });
+      warn(t('interruption'));
     }
     rec.lastTick = pnow;
     if (rec.phase === 'wait') {
@@ -652,7 +664,7 @@ function enterLive() {
       const lvl = Math.min(1, rec.det.level * 6);
       $('meter').firstChild.style.width = (lvl * 100).toFixed(0) + '%';
     } else {
-      $('tc').textContent = formatTC(tcFramesAt(t, s.syncs, s.rate), s.rate);
+      $('tc').textContent = formatTC(tcFramesAt(now, s.syncs, s.rate), s.rate);
     }
   };
   cancelAnimationFrame(rafId);
@@ -672,17 +684,17 @@ function renderLive() {
     p2.style.fontSize = '13px';
     p2.style.marginTop = '6px';
     if (manual) {
-      p1.textContent = `Appuie sur SYNC quand ${formatTC(s.pendingSync.frames, s.rate)} s’affiche à l’image`;
-      p2.textContent = 'N’importe où sur l’écran.';
+      p1.textContent = t('wait_manual', { tc: formatTC(s.pendingSync.frames, s.rate) });
+      p2.textContent = t('wait_manual_2');
     } else {
-      p1.textContent = 'En attente du pop…';
-      p2.textContent = 'Ou touche l’écran au moment du pop.';
+      p1.textContent = t('wait_auto');
+      p2.textContent = t('wait_auto_2');
     }
     const m = document.createElement('div');
     m.id = 'meter';
     m.appendChild(document.createElement('i'));
     $('liveHint').append(p1, p2, m);
-    $('liveStatus').textContent = (manual ? 'TC de synchro' : 'TC du pop') + ' · micro ouvert';
+    $('liveStatus').textContent = t(manual ? 'status_wait_manual' : 'status_wait_auto');
   } else {
     $('liveHint').textContent = '';
     $('liveStatus').textContent = n ? String(n) : '';
@@ -780,8 +792,8 @@ function initLive() {
       const last = s.syncs[s.syncs.length - 1];
       $('resyncTC').value = formatTC(last ? last.frames : 0, s.rate);
       const manual = s.syncMode === 'manual';
-      $('resyncLabel').textContent = manual ? 'Nouvelle synchro manuelle. TC à attendre à l’image :' : 'Recaler sur le prochain pop. TC du pop :';
-      $('resyncGo').textContent = manual ? 'Préparer la synchro' : 'Attendre le pop';
+      $('resyncLabel').textContent = t(manual ? 'resync_manual' : 'resync_auto');
+      $('resyncGo').textContent = t(manual ? 'resync_go_manual' : 'resync_go_auto');
       $('resync').classList.add('on');
     }, 1200);
   });
@@ -821,10 +833,10 @@ function initLive() {
 /* ---------------- Session list & view ---------------- */
 
 function fmtBytes(n) {
-  if (!n) return '0 Mo';
-  if (n >= 1e9) return (n / 1e9).toFixed(1).replace('.', ',') + ' Go';
-  if (n >= 1e6) return Math.round(n / 1e6) + ' Mo';
-  return Math.max(1, Math.round(n / 1e3)) + ' ko';
+  if (!n) return '0 ' + t('unit_m');
+  if (n >= 1e9) return (n / 1e9).toLocaleString(locale(), { maximumFractionDigits: 1 }) + ' ' + t('unit_g');
+  if (n >= 1e6) return Math.round(n / 1e6) + ' ' + t('unit_m');
+  return Math.max(1, Math.round(n / 1e3)) + ' ' + t('unit_k');
 }
 
 // Size on the phone of one screening (computed once for older recordings, then kept).
@@ -856,11 +868,11 @@ async function deleteSession(s) {
 }
 
 async function renderStorage(total) {
-  let line = 'Enregistrements : ' + fmtBytes(total);
+  let line = t('storage_line', { used: fmtBytes(total) });
   try {
     if (navigator.storage && navigator.storage.estimate) {
       const est = await navigator.storage.estimate();
-      if (est.quota) line += ` · espace disponible pour l’app : ${fmtBytes(Math.max(0, est.quota - (est.usage || 0)))}`;
+      if (est.quota) line += t('storage_free', { free: fmtBytes(Math.max(0, est.quota - (est.usage || 0))) });
     }
   } catch (_) { /* ignore */ }
   $('storageInfo').textContent = line;
@@ -874,7 +886,7 @@ async function renderSessions() {
     const li = document.createElement('li');
     li.className = 'empty';
     li.style.border = '0';
-    li.textContent = 'Aucun pour l’instant.';
+    li.textContent = t('none_yet');
     list.appendChild(li);
     renderStorage(0);
     return;
@@ -890,17 +902,17 @@ async function renderSessions() {
     name.textContent = s.title || 'Screening';
     const meta = document.createElement('small');
     const d = new Date(s.createdAt);
-    const base = `${d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })} · ${s.segments.length} comm.` + (s.state === 'recording' ? ' · interrompu' : '');
+    const base = `${d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' })} ${d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' })} · ${t('comments_short', { n: s.segments.length })}` + (s.state === 'recording' ? ' · ' + t('interrupted') : '');
     meta.textContent = base;
     b.append(name, meta);
     b.onclick = () => openSession(s.id);
     const trash = document.createElement('button');
     trash.className = 'trash';
     trash.type = 'button';
-    trash.setAttribute('aria-label', 'Supprimer');
+    trash.setAttribute('aria-label', t('delete'));
     trash.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
     trash.onclick = async () => {
-      if (!confirm(`Supprimer « ${s.title || 'Screening'} » (${fmtBytes(s.bytes)}) : audio et commentaires ? C’est définitif.`)) return;
+      if (!confirm(t('confirm_delete_named', { name: s.title || 'Screening', size: fmtBytes(s.bytes) }))) return;
       await deleteSession(s);
       renderSessions();
     };
@@ -941,16 +953,16 @@ function renderSession() {
   const d = new Date(s.createdAt);
   const first = s.syncs[0];
   const manual = s.syncMode === 'manual';
-  const syncNote = first && first.fallback ? 'synchro non faite (TC calé sur le début)' : manual ? 'synchro manuelle' : first && first.auto ? 'pop détecté' : 'pop marqué à la main';
-  $('sMeta').textContent = `${d.toLocaleDateString('fr-FR')} · ${formatClock(s.duration, 0)} · ${manual ? 'synchro' : 'pop'} ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · enregistrement interrompu, récupéré' : '');
-  $('offVal').textContent = `${s.offsetFrames > 0 ? '+' : ''}${s.offsetFrames} image${Math.abs(s.offsetFrames) > 1 ? 's' : ''}`;
-  $('cHead').textContent = `Commentaires (${s.segments.length})`;
+  const syncNote = t(first && first.fallback ? 'meta_sync_fallback' : manual ? 'meta_sync_manual' : first && first.auto ? 'meta_pop_auto' : 'meta_pop_tap');
+  $('sMeta').textContent = `${d.toLocaleDateString(locale())} · ${formatClock(s.duration, 0)} · ${t(manual ? 'meta_sync' : 'meta_pop')} ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · ' + t('meta_recovered') : '');
+  $('offVal').textContent = t((getLang() === 'fr' ? Math.abs(s.offsetFrames) > 1 : Math.abs(s.offsetFrames) !== 1) ? 'frames_n_pl' : 'frames_n', { n: (s.offsetFrames > 0 ? '+' : '') + s.offsetFrames });
+  $('cHead').textContent = t('comments_n', { n: s.segments.length });
   const box = $('comments');
   box.textContent = '';
   if (s.segments.length === 0) {
     const p = document.createElement('p');
     p.className = 'empty';
-    p.textContent = 'Aucun commentaire enregistré.';
+    p.textContent = t('no_comments');
     box.appendChild(p);
   }
   for (const seg of s.segments) {
@@ -968,19 +980,19 @@ function renderSession() {
     play.className = 'play';
     play.type = 'button';
     play.textContent = '▶';
-    play.setAttribute('aria-label', 'Écouter');
+    play.setAttribute('aria-label', t('listen'));
     play.onclick = () => playSegment(seg.id, play);
     h.append(tc, dur, play);
     const ta = document.createElement('textarea');
     ta.rows = 2;
     ta.value = seg.text || '';
-    ta.placeholder = seg.status === 'new' ? 'Pas encore transcrit' : seg.status === 'empty' ? '(rien d’audible)' : '';
+    ta.placeholder = seg.status === 'new' ? t('not_transcribed') : seg.status === 'empty' ? t('nothing_audible') : '';
     ta.onchange = async () => { seg.text = ta.value; seg.status = 'edited'; await put('sessions', s); };
     row.append(h, ta);
     box.appendChild(row);
   }
   const pending = s.segments.filter((x) => x.status === 'new' || x.status === 'error').length;
-  $('trBtn').textContent = pending ? `Transcrire (${pending})` : 'Retranscrire';
+  $('trBtn').textContent = pending ? t('transcribe_n', { n: pending }) : t('retranscribe');
 }
 
 let player = null;
@@ -1001,7 +1013,7 @@ async function playSegment(segId, btn) {
     src.start();
     player = { ctx, src, id: segId };
   } catch (e) {
-    $('sErr').textContent = 'Lecture impossible : ' + (e.message || e);
+    $('sErr').textContent = t('err_play', { msg: e.message || e });
   }
 }
 
@@ -1026,28 +1038,29 @@ function baseName(s) {
 
 function csvCell(v) {
   const x = String(v ?? '');
-  return /[";\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
+  return /[";,\n\r]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x;
 }
 
 function buildCSV(s) {
-  const rows = [['N°', 'TC', 'TC fin', 'Durée (s)', 'Commentaire', 'Position dans l’audio']];
+  const rows = [t('csv_head')];
   s.segments.forEach((seg, i) => {
     rows.push([
       i + 1,
       segTC(s, seg),
       segTC(s, seg, 'end'),
-      (seg.end - seg.start).toFixed(1).replace('.', ','),
+      (seg.end - seg.start).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }),
       (seg.text || '').trim(),
       formatClock(seg.start - s.recStart, 1),
     ]);
   });
-  // Semicolons + BOM: opens cleanly in French Excel, Numbers and Google Sheets.
-  return new Blob(['﻿' + rows.map((r) => r.map(csvCell).join(';')).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
+  // BOM + the separator Excel expects in that language (; in French/Spanish, , in English).
+  const sep = getLang() === 'en' ? ',' : ';';
+  return new Blob(['\ufeff' + rows.map((r) => r.map(csvCell).join(sep)).join('\r\n') + '\r\n'], { type: 'text/csv;charset=utf-8' });
 }
 
 async function buildAudio(s) {
   const chunks = (await all('chunks', sidRange(s.id))).sort((a, b) => a.i - b.i);
-  if (chunks.length === 0) throw new Error('aucun audio sauvegardé');
+  if (chunks.length === 0) throw new Error(t('err_no_audio'));
   return new Blob(chunks.map((c) => c.buf), { type: s.mime.split(';')[0] || 'audio/mp4' });
 }
 
@@ -1186,18 +1199,21 @@ async function deliver(files) {
 function deliverStatus(t) { $('trStatus').textContent = t; }
 async function exportWith(fn) {
   $('sErr').textContent = '';
-  try { await fn(); } catch (e) { $('sErr').textContent = 'Export impossible : ' + (e.message || e); }
-  if (/^Préparation/.test($('trStatus').textContent)) deliverStatus('');
+  try { await fn(); } catch (e) { $('sErr').textContent = t('err_export', { msg: e.message || e }); }
+  if ($('trStatus').textContent === t('preparing_wav')) deliverStatus('');
 }
 
 /* ---------------- Transcription ---------------- */
 
-const HALLUCINATIONS = /sous-titr|amara\.org|merci d'avoir regardé|merci de votre attention|abonnez-vous|radio-canada|^\W*$|^(\s*\.\s*)+$|^\s*\[.*\]\s*$|^\s*\(.*\)\s*$|♪/i;
+const HALLUCINATIONS = /sous-titr|amara\.org|merci d'avoir regardé|merci de votre attention|abonnez-vous|radio-canada|thank(s| you) for watching|subscribe to|subtítulos|gracias por ver|suscríbete|^\W*$|^(\s*\.\s*)+$|^\s*\[.*\]\s*$|^\s*\(.*\)\s*$|♪/i;
 
 function cleanText(t) {
   const x = (t || '').replace(/\s+/g, ' ').trim();
   return HALLUCINATIONS.test(x) ? '' : x;
 }
+
+const WHISPER_LANG = { fr: 'french', en: 'english', es: 'spanish' };
+function commentLang() { return ls('commentLang', '') || getLang(); }
 
 let worker = null;
 let workerModel = null;
@@ -1209,10 +1225,10 @@ function getWorker() {
       const m = ev.data;
       if (m.type === 'download') {
         const pct = m.total ? Math.round((m.loaded / m.total) * 100) : Math.round(m.progress || 0);
-        $('trStatus').textContent = `Téléchargement du modèle (une seule fois) : ${pct} %`;
+        $('trStatus').textContent = t('model_download', { pct });
         bar(m.total ? m.loaded / m.total : (m.progress || 0) / 100);
       } else if (m.type === 'ready') {
-        $('trStatus').textContent = 'Modèle prêt (' + (m.device === 'webgpu' ? 'GPU' : 'processeur') + ').';
+        $('trStatus').textContent = t('model_ready');
       } else if (m.type === 'result' || m.type === 'error') {
         const job = pendingJobs.get(m.id);
         if (!job) { if (m.type === 'error') $('sErr').textContent = m.message; return; }
@@ -1220,7 +1236,7 @@ function getWorker() {
         m.type === 'result' ? job.resolve(m.text) : job.reject(new Error(m.message));
       }
     };
-    worker.onerror = (e) => { $('sErr').textContent = 'Erreur du moteur de transcription : ' + (e.message || 'inconnue'); };
+    worker.onerror = (e) => { $('sErr').textContent = t('err_engine', { msg: e.message || t('unknown') }); };
   }
   return worker;
 }
@@ -1230,7 +1246,7 @@ function localTranscribe(model, audio) {
   const id = ++jobId;
   return new Promise((resolve, reject) => {
     pendingJobs.set(id, { resolve, reject });
-    w.postMessage({ type: 'transcribe', id, model, audio, language: 'french' });
+    w.postMessage({ type: 'transcribe', id, model, audio, language: WHISPER_LANG[commentLang()] });
   });
 }
 
@@ -1251,7 +1267,7 @@ async function openaiTranscribe(key, pcm) {
   const fd = new FormData();
   fd.append('file', wavFromPcm(pcm), 'comment.wav');
   fd.append('model', 'gpt-4o-transcribe');
-  fd.append('language', 'fr');
+  fd.append('language', commentLang());
   fd.append('response_format', 'json');
   const res = await fetch('https://api.openai.com/v1/audio/transcriptions', {
     method: 'POST', headers: { Authorization: 'Bearer ' + key }, body: fd,
@@ -1259,7 +1275,7 @@ async function openaiTranscribe(key, pcm) {
   if (!res.ok) {
     let msg = res.status + '';
     try { const j = await res.json(); msg = (j.error && j.error.message) || msg; } catch (_) { /* ignore */ }
-    throw new Error(res.status === 401 ? 'clé OpenAI refusée' : msg);
+    throw new Error(res.status === 401 ? t('err_key') : msg);
   }
   const j = await res.json();
   return j.text || '';
@@ -1278,19 +1294,19 @@ async function transcribe() {
   const key = ls('apiKey', '');
   $('sErr').textContent = '';
   if (engine === 'openai' && !key) {
-    $('sErr').textContent = 'Ajoute ta clé OpenAI dans « Réglages de transcription » (écran d’accueil), ou choisis la transcription sur le téléphone.';
+    $('sErr').textContent = t('need_key');
     return;
   }
   let todo = s.segments.filter((x) => x.status === 'new' || x.status === 'error');
   if (todo.length === 0) {
-    if (!confirm('Tout est déjà transcrit. Retranscrire tous les commentaires (tes corrections seront remplacées) ?')) return;
+    if (!confirm(t('confirm_retranscribe'))) return;
     todo = s.segments.slice();
   }
   transcribing = true;
   $('trBtn').disabled = true;
   bar(0);
   const model = engine === 'local-base' ? 'onnx-community/whisper-base' : 'onnx-community/whisper-small';
-  if (engine !== 'openai') $('trStatus').textContent = 'Chargement du modèle…';
+  if (engine !== 'openai') $('trStatus').textContent = t('loading_model');
   let done = 0, failed = 0;
   try {
     for (const seg of todo) {
@@ -1298,7 +1314,7 @@ async function transcribe() {
       if (!r || r.pcm.length < SR16 * 0.25 || (seg.rms ?? 1) < 0.0015) {
         seg.text = ''; seg.status = 'empty';
       } else {
-        $('trStatus').textContent = `Transcription ${done + 1} / ${todo.length}…`;
+        $('trStatus').textContent = t('transcribing', { i: done + 1, n: todo.length });
         try {
           const audio = normalize(r.pcm);
           const text = engine === 'openai' ? await openaiTranscribe(key, audio) : await localTranscribe(model, audio);
@@ -1307,8 +1323,8 @@ async function transcribe() {
         } catch (e) {
           seg.status = 'error';
           failed++;
-          $('sErr').textContent = 'Erreur : ' + (e.message || e);
-          if (engine === 'openai' && /clé/.test(e.message)) break;
+          $('sErr').textContent = t('err_generic', { msg: e.message || e });
+          if (engine === 'openai' && e.message === t('err_key')) break;
         }
       }
       done++;
@@ -1316,7 +1332,7 @@ async function transcribe() {
       await put('sessions', s);
       renderSession();
     }
-    $('trStatus').textContent = failed ? `${done - failed} transcrits, ${failed} en erreur (relance « Transcrire » pour réessayer).` : 'Transcription terminée. Tu peux corriger le texte avant d’exporter.';
+    $('trStatus').textContent = failed ? t('tr_partial', { ok: done - failed, failed }) : t('tr_done');
   } finally {
     transcribing = false;
     $('trBtn').disabled = false;
@@ -1331,7 +1347,7 @@ function initSession() {
   $('trBtn').onclick = () => transcribe();
   $('dlCsv').onclick = () => exportWith(async () => deliver([{ blob: buildCSV(cur), name: baseName(cur) + '.csv' }]));
   $('dlAudio').onclick = () => exportWith(async () => deliver([{ blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext }]));
-  $('dlWav').onclick = () => exportWith(async () => { const name = baseName(cur) + '_TC.wav'; deliverStatus('Préparation du WAV…'); await deliver([{ blob: await buildWav(cur, name), name }]); });
+  $('dlWav').onclick = () => exportWith(async () => { const name = baseName(cur) + '_TC.wav'; deliverStatus(t('preparing_wav')); await deliver([{ blob: await buildWav(cur, name), name }]); });
   $('dlJson').onclick = () => exportWith(async () => {
     const s = cur;
     const out = {
@@ -1343,14 +1359,14 @@ function initSession() {
   });
   $('shareAll').onclick = () => exportWith(async () => {
     const name = baseName(cur) + '_TC.wav';
-    deliverStatus('Préparation du WAV…');
+    deliverStatus(t('preparing_wav'));
     await deliver([{ blob: await buildWav(cur, name), name }, { blob: buildCSV(cur), name: baseName(cur) + '.csv' }]);
   });
   const shift = async (d) => { cur.offsetFrames += d; await put('sessions', cur); renderSession(); };
   $('offMinus').onclick = () => shift(-1);
   $('offPlus').onclick = () => shift(1);
   $('delBtn').onclick = async () => {
-    if (!confirm('Supprimer ce screening, son audio et ses commentaires ? C’est définitif.')) return;
+    if (!confirm(t('confirm_delete'))) return;
     await deleteSession(cur);
     cur = null;
     show('setup');
