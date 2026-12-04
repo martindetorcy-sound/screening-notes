@@ -133,20 +133,34 @@ class Resampler {
   }
 }
 
-// Finds the 1 kHz "2-pop" beep: a short (one frame, ~40 ms) burst of pure 1 kHz tone.
-// Long 1 kHz tones (line-up tone) are ignored.
+// Finds the 1 kHz "2-pop" beep: a short (one frame) burst of pure 1 kHz tone that starts
+// abruptly and stands well above the room noise. Long 1 kHz tones (line-up tone), voices,
+// whistles and other sounds are rejected.
+function goertzel(x, from, n, freq, sr) {
+  const k = 2 * Math.cos((2 * Math.PI * freq) / sr);
+  let s1 = 0, s2 = 0;
+  for (let i = from; i < from + n; i++) { const s = x[i] + k * s1 - s2; s2 = s1; s1 = s; }
+  return s1 * s1 + s2 * s2 - k * s1 * s2;
+}
+
 class PopDetector {
-  constructor(sr) {
+  constructor(sr, fps = 24) {
     this.sr = sr;
     this.N = Math.round(sr * 0.01);
     this.w = new Float32Array(this.N);
     this.n = 0;
     this.wStart = 0;
-    this.coef = 2 * Math.cos((2 * Math.PI * 1000) / sr);
-    this.floor = 0.002;
+    this.floor = 0.003;
     this.run = 0;
     this.runStart = 0;
+    this.runPeak = 0;
+    this.preRms = 0;
     this.prevRatio = 0;
+    this.prevRms = 0;
+    this.runBuf = new Float32Array(Math.round(sr * 0.12));
+    this.runLen = 0;
+    this.minRun = Math.max(1, Math.floor(100 / fps) - 1); // full 10 ms windows inside one frame, minus one
+    this.windows = 0;
     this.hist = []; // recent windows, for the manual tap
     this.level = 0;
   }
@@ -164,34 +178,50 @@ class PopDetector {
     return found;
   }
   evaluate() {
-    const { w, N, coef } = this;
-    let s1 = 0, s2 = 0, e = 0;
-    for (let i = 0; i < N; i++) {
-      const s = w[i] + coef * s1 - s2;
-      s2 = s1; s1 = s;
-      e += w[i] * w[i];
-    }
-    const power = s1 * s1 + s2 * s2 - coef * s1 * s2;
-    const amp2 = (4 * power) / (N * N);
+    const { w, N, sr } = this;
+    let e = 0;
+    for (let i = 0; i < N; i++) e += w[i] * w[i];
     const rms2 = e / N;
     const rms = Math.sqrt(rms2);
+    const amp2 = (4 * goertzel(w, 0, N, 1000, sr)) / (N * N);
     const ratio = rms2 > 1e-12 ? Math.min(1, amp2 / 2 / rms2) : 0;
     this.level = Math.max(rms, this.level * 0.9);
-    const tonal = ratio > 0.5 && rms > Math.max(0.004, this.floor * 4);
+    this.windows++;
+    const tonal = this.windows > 30 && ratio > 0.7 && rms > Math.max(0.01, this.floor * 8);
     this.hist.push({ t: this.wStart, rms, ratio, tonal });
     if (this.hist.length > 400) this.hist.shift();
     let result = null;
     if (tonal) {
-      if (this.run === 0) this.runStart = this.prevRatio > 0.2 ? this.wStart - 0.005 : this.wStart;
+      if (this.run === 0) {
+        this.runStart = this.prevRatio > 0.3 ? this.wStart - 0.005 : this.wStart;
+        this.preRms = this.prevRms;
+        this.runPeak = 0;
+        this.runLen = 0;
+      }
       this.run++;
+      this.runPeak = Math.max(this.runPeak, rms);
+      const k = Math.min(N, this.runBuf.length - this.runLen);
+      if (k > 0) { this.runBuf.set(w.subarray(0, k), this.runLen); this.runLen += k; }
     } else {
-      // A pop is ~40 ms, but room echo can stretch it; line-up tone lasts seconds.
-      if (this.run >= 2 && this.run <= 50) result = this.runStart; // 20–500 ms burst
+      // A pop is one frame; room echo can stretch it a little; line-up tone lasts seconds.
+      if (this.run >= this.minRun && this.run <= 60 && this.confirm()) result = this.runStart;
       this.run = 0;
-      this.floor = this.floor * 0.995 + rms * 0.005;
+      // Room-noise floor: follows quiet moments quickly, louder ones slowly.
+      this.floor = rms < this.floor ? this.floor * 0.9 + rms * 0.1 : this.floor * 0.998 + rms * 0.002;
     }
     this.prevRatio = ratio;
+    this.prevRms = rms;
     return result;
+  }
+  confirm() {
+    // Abrupt start: the room was clearly quieter just before.
+    if (this.preRms > this.runPeak * 0.35) return false;
+    // Fine frequency check over up to 40 ms: energy must sit at 1 kHz, not 60 Hz either side.
+    const n = Math.min(this.runLen, Math.round(this.sr * 0.04));
+    if (n < this.N) return true;
+    const p0 = goertzel(this.runBuf, 0, n, 1000, this.sr);
+    const side = Math.max(goertzel(this.runBuf, 0, n, 940, this.sr), goertzel(this.runBuf, 0, n, 1060, this.sr));
+    return p0 > side * 6;
   }
   // Manual tap: snap to the latest 1 kHz burst in the last 1.5 s, if any.
   snap(tapT) {
@@ -310,7 +340,7 @@ async function startRecording() {
   rec = {
     ctx, stream, src, gate, dest, tap, mr, session,
     resampler: new Resampler(ctx.sampleRate),
-    det: new PopDetector(ctx.sampleRate),
+    det: new PopDetector(ctx.sampleRate, rateOf(settings.rate).fps),
     g16: 0, // number of 16 kHz samples produced so far
     t16: null, // recording-clock time of 16 kHz sample #0
     ring: new Float32Array(SR16 * 10),
@@ -395,6 +425,7 @@ function setPop(t, auto) {
   rec.gate.gain.cancelScheduledValues(now);
   rec.gate.gain.setTargetAtTime(0, now + 0.3, 0.02); // keep a little room tone after the pop, then mute
   buzz(30);
+  if (auto) warn('Pop détecté. Faux pop ? Appui long sur le TC pour te recaler.');
   // Keep ~6 s before and 3 s after the pop, to check the sync in an editor.
   if (!s.popClip) {
     const gs = Math.max(0, Math.round((t - 6 - rec.t16) * SR16));
@@ -682,7 +713,7 @@ function initLive() {
     if (f === null) { $('resyncTC').focus(); return; }
     s.pendingSync = { frames: f };
     rec.phase = 'wait';
-    rec.det = new PopDetector(rec.ctx.sampleRate);
+    rec.det = new PopDetector(rec.ctx.sampleRate, rateOf(s.rate).fps);
     const now = rec.ctx.currentTime;
     rec.gate.gain.cancelScheduledValues(now);
     rec.gate.gain.setTargetAtTime(1, now, 0.01);
