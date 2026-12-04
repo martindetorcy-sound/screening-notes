@@ -185,7 +185,8 @@ class PopDetector {
       if (this.run === 0) this.runStart = this.prevRatio > 0.2 ? this.wStart - 0.005 : this.wStart;
       this.run++;
     } else {
-      if (this.run >= 2 && this.run <= 9) result = this.runStart; // 20–90 ms burst
+      // A pop is ~40 ms, but room echo can stretch it; line-up tone lasts seconds.
+      if (this.run >= 2 && this.run <= 50) result = this.runStart; // 20–500 ms burst
       this.run = 0;
       this.floor = this.floor * 0.995 + rms * 0.005;
     }

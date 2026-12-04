@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION on every release.
-const VERSION = 'sn-v1';
+const VERSION = 'sn-v2';
 const SHELL = [
   './', 'index.html', 'app.js', 'tc.js', 'worklet.js', 'whisper-worker.js',
   'manifest.webmanifest', 'keepawake.mp4',
