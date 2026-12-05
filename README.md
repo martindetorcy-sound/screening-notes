@@ -28,3 +28,6 @@ Web app (PWA) pour dicter des notes pendant un screening, avec un timecode par c
 
 ## Technique
 Fichiers statiques, sans build. `app.js` (interface, enregistrement, exports), `tc.js` (timecode), `worklet.js` (capture audio), `whisper-worker.js` (transcription, transformers.js 4.3.2 chargé depuis jsDelivr), `sw.js` (hors ligne).
+
+## Markers Pro Tools
+Chaque téléphone a une identité (nom, code 3 lettres, couleur) réglée sur l'écran d'accueil. Le bouton **Markers Pro Tools** exporte un fichier `…_markers.txt`. Sur le Mac, l'app **Screening Markers** (voir `mac/`, page https://martindetorcy-sound.github.io/screening-notes/mac/) crée un marker par note dans la session Pro Tools ouverte, via le Pro Tools Scripting SDK d'Avid (PTSL, Pro Tools 2023.3+). Aucune installation à part : JavaScript for Automation + curl, déjà présents sur macOS.

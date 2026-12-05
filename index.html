@@ -130,6 +130,10 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #resync .box { width: 100%; max-width: 360px; opacity: .75; }
 #warn { flex: none; padding: 0 14px 2px; text-align: center; color: #b55; font-size: 11px; opacity: .7; pointer-events: none; }
 #warn:empty { display: none; }
+.colors { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.colors button { aspect-ratio: 1; border-radius: 8px; border: 2px solid transparent; font-size: 11px; font-weight: 700; color: rgba(0,0,0,.6); }
+.colors button.sel { border-color: #fff; }
+#userTag { text-transform: uppercase; text-align: center; letter-spacing: .08em; }
 .keyedit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; }
 .keyedit input { padding: 10px 4px; text-align: center; font-size: 13px; font-weight: 600; text-transform: none; }
 .ctype { font-size: 11px; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 5px; }
@@ -159,6 +163,19 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 <section id="setup" class="screen on">
   <div class="wrap">
     <div class="top"><h1>Screening Notes</h1><div class="langs" id="langSeg"><button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button></div></div>
+
+    <div class="row who">
+      <label class="f" style="flex:2"><span data-i18n="user_name">Ton nom</span>
+        <input id="userName" type="text" autocomplete="name" data-i18n-ph="user_name_ph" placeholder="ex. Martin">
+      </label>
+      <label class="f" style="flex:1"><span data-i18n="user_tag">Code</span>
+        <input id="userTag" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="MAR">
+      </label>
+    </div>
+    <div class="f">
+      <label class="f" style="margin:0 0 6px"><span data-i18n="user_color">Couleur de tes markers dans Pro Tools</span></label>
+      <div id="colorPick" class="colors"></div>
+    </div>
 
     <label class="f"><span data-i18n="title_optional">Titre (facultatif)</span>
       <input id="title" type="text" placeholder="ex. Film X, V3" data-i18n-ph="title_ph" autocomplete="off">
@@ -302,7 +319,9 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       <button id="dlWav" class="btn" type="button" data-i18n="wav_pt">WAV Pro Tools (calé au TC)</button>
       <button id="dlClips" class="btn" type="button" data-i18n="wav_clips">Un WAV par commentaire (ZIP)</button>
       <button id="dlCsv" class="btn" type="button">CSV</button>
+      <button id="dlMarkers" class="btn" type="button" data-i18n="markers_pt">Markers Pro Tools</button>
     </div>
+    <p class="hint" style="margin:8px 0 0"><a href="mac/" target="_blank" rel="noopener" data-i18n="markers_help" style="color:#e8776d">Créer les markers dans Pro Tools (Mac)</a></p>
     <details id="moreExports" style="margin-top:10px">
       <summary data-i18n="more_exports">Autres exports</summary>
       <div class="btns">

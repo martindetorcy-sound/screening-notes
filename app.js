@@ -122,6 +122,47 @@ function renderSync() {
   $('recHint').textContent = t(manual ? 'rec_hint_manual' : 'rec_hint_auto');
 }
 function applyDim() { document.documentElement.style.setProperty('--dim', $('dim').value); }
+/* ---------------- Who is taking notes (one identity per phone) ---------------- */
+
+// Approximate look of Pro Tools' marker colour slots 1–16 (the exact shades depend on Pro Tools' palette).
+const PT_COLORS = ['#c8463c', '#d9822b', '#d9b62b', '#9bbf3a', '#3fa34d', '#36a58f', '#3a9fc8', '#3d6fd1',
+  '#6a55d6', '#9a4fd0', '#c64fb5', '#d1577e', '#8a6a4f', '#7d8a95', '#b9b9b9', '#5f6b4e'];
+function autoTag(name) {
+  const n = (name || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9]/g, '');
+  return n.slice(0, 3).toUpperCase();
+}
+function hashColor(name) { let h = 0; for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) >>> 0; return (h % 16) + 1; }
+function getUser() {
+  const name = ls('userName', '').trim();
+  const tag = (ls('userTag', '') || autoTag(name)).toUpperCase().slice(0, 5);
+  const color = Math.min(16, Math.max(1, +ls('userColor', '0') || hashColor(name)));
+  return { name, tag, color };
+}
+function renderUser() {
+  const u = getUser();
+  $('userName').value = u.name;
+  $('userTag').value = ls('userTag', '');
+  $('userTag').placeholder = autoTag(u.name) || 'ABC';
+  const box = $('colorPick');
+  box.textContent = '';
+  PT_COLORS.forEach((c, i) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.style.background = c;
+    b.textContent = String(i + 1);
+    b.setAttribute('aria-label', String(i + 1));
+    b.classList.toggle('sel', u.color === i + 1);
+    b.onclick = () => { lsSet('userColor', String(i + 1)); renderUser(); };
+    box.appendChild(b);
+  });
+}
+function initUser() {
+  $('userName').addEventListener('input', () => { lsSet('userName', $('userName').value); $('userTag').placeholder = autoTag($('userName').value) || 'ABC'; if (!ls('userColor', '')) renderUser(); });
+  $('userTag').addEventListener('input', () => lsSet('userTag', $('userTag').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)));
+  $('userTag').addEventListener('blur', () => renderUser());
+  renderUser();
+}
+
 const DEFAULT_KEYS = ['DX', 'FX', 'BG', 'MX', 'FLY', 'CLIC', 'NOISE', '+', '-', 'TRANSITION', '', '', '', '', '', ''];
 function getKeys() {
   try {
@@ -430,6 +471,7 @@ async function startRecording() {
   const session = {
     id: 's' + now.getTime(),
     title: settings.title,
+    user: getUser(),
     createdAt: now.toISOString(),
     rate: settings.rate,
     popTC: formatTC(popFrames, settings.rate),
@@ -1112,7 +1154,7 @@ function renderSession() {
   const first = s.syncs[0];
   const manual = s.syncMode === 'manual';
   const syncNote = t(first && first.fallback ? 'meta_sync_fallback' : manual ? 'meta_sync_manual' : first && first.auto ? 'meta_pop_auto' : 'meta_pop_tap');
-  $('sMeta').textContent = `${d.toLocaleDateString(locale())} · ${formatClock(s.duration, 0)} · ${t(manual ? 'meta_sync' : 'meta_pop')} ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · ' + t('meta_recovered') : '');
+  $('sMeta').textContent = `${d.toLocaleDateString(locale())} · ${formatClock(s.duration, 0)} · ${t(manual ? 'meta_sync' : 'meta_pop')} ${s.popTC} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · ' + t('meta_recovered') : '') + (s.user && s.user.name ? ` · ${s.user.name} (${s.user.tag})` : '');
   $('offVal').textContent = t((getLang() === 'fr' ? Math.abs(s.offsetFrames) > 1 : Math.abs(s.offsetFrames) !== 1) ? 'frames_n_pl' : 'frames_n', { n: (s.offsetFrames > 0 ? '+' : '') + s.offsetFrames });
   $('cHead').textContent = t('comments_n', { n: s.segments.length });
   const box = $('comments');
@@ -1192,8 +1234,27 @@ function normalize(pcm) {
 function baseName(s) {
   const d = new Date(s.createdAt);
   const stamp = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}_${String(d.getHours()).padStart(2, '0')}h${String(d.getMinutes()).padStart(2, '0')}`;
-  const t = (s.title || 'screening').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '') || 'screening';
-  return `${t}_${stamp}`;
+  const clean = (x) => (x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '');
+  const tag = s.user && s.user.tag ? '_' + clean(s.user.tag) : '';
+  return `${clean(s.title) || 'screening'}${tag}_${stamp}`;
+}
+
+// Text file read by the Mac script that creates the markers in Pro Tools (see /mac).
+function buildMarkers(s) {
+  const u = s.user || {};
+  const one = (x) => String(x ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+  const lines = [
+    '#ScreeningNotes markers 1',
+    '#title\t' + one(s.title),
+    '#user\t' + one(u.name),
+    '#tag\t' + one(u.tag),
+    '#color\t' + (u.color || ''),
+    '#fps\t' + s.rate,
+    '#lang\t' + getLang(),
+    'TC\tTYPE\tTEXT',
+  ];
+  for (const seg of sortedSegs(s)) lines.push([segTC(s, seg), isText(seg) ? 'text' : 'voice', one(seg.text)].join('\t'));
+  return new Blob([lines.join('\n') + '\n'], { type: 'text/plain;charset=utf-8' });
 }
 
 function csvCell(v) {
@@ -1206,6 +1267,7 @@ function buildCSV(s) {
   sortedSegs(s).forEach((seg, i) => {
     rows.push([
       i + 1,
+      (s.user && (s.user.tag || s.user.name)) || '',
       segTC(s, seg),
       isText(seg) ? '' : segTC(s, seg, 'end'),
       t(isText(seg) ? 'type_text' : 'type_voice'),
@@ -1323,7 +1385,8 @@ async function buildClipsZip(s) {
     const tcLabel = formatTC(Math.floor(tcSec * rateOf(s.rate).fps + 1e-6), s.rate).replace(/:/g, '-');
     const n = seg ? sortedSegs(s).indexOf(seg) + 1 : 0;
     const label = seg ? 'C' + String(n).padStart(3, '0') : 'POP';
-    const desc = seg ? `${label} ${(seg.text || '').trim()}` : 'POP';
+    const who = s.user && s.user.tag ? s.user.tag + ' ' : '';
+    const desc = seg ? `${who}${label} ${(seg.text || '').trim()}` : 'POP';
     const head = bwfHeader(s, rate, Math.round(Math.max(0, tcSec) * rate), data.byteLength, desc);
     const bytes = new Uint8Array(head.length + data.byteLength);
     bytes.set(head, 0);
@@ -1587,6 +1650,7 @@ function initSession() {
   $('back').onclick = async () => { cur = null; show('setup'); await renderSessions(); };
   $('trBtn').onclick = () => transcribe();
   $('dlClips').onclick = () => exportWith(async () => { deliverStatus(t('preparing_wav')); await deliver([{ blob: await buildClipsZip(cur), name: baseName(cur) + '_clips.zip' }]); });
+  $('dlMarkers').onclick = () => exportWith(async () => deliver([{ blob: buildMarkers(cur), name: baseName(cur) + '_markers.txt' }]));
   $('dlCsv').onclick = () => exportWith(async () => deliver([{ blob: buildCSV(cur), name: baseName(cur) + '.csv' }]));
   $('dlAudio').onclick = () => exportWith(async () => deliver([{ blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext }]));
   $('dlWav').onclick = () => exportWith(async () => { const name = baseName(cur) + '_TC.wav'; deliverStatus(t('preparing_wav')); await deliver([{ blob: await buildWav(cur, name), name }]); });
@@ -1617,6 +1681,7 @@ function initSession() {
 }
 
 initSettings();
+initUser();
 initLive();
 initSession();
 $('recBtn').onclick = () => startRecording();

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screening Markers</title>
+<style>
+:root { --bg: #0b0b0b; --fg: #d6d6d6; --muted: #8a8a8a; --line: #242424; --field: #141414; --accent: #d23b2f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 720px; margin: 0 auto; padding: 32px 16px 56px; }
+h1 { font-size: 26px; margin: 0 0 6px; }
+.lead { color: var(--muted); margin: 0 0 28px; }
+h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 34px 0 10px; }
+ol { padding-left: 22px; } li { margin: 8px 0; }
+.cmd { display: flex; gap: 8px; align-items: stretch; margin: 10px 0; }
+code, pre { font: 13.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+.cmd pre { flex: 1; min-width: 0; margin: 0; padding: 12px; background: var(--field); border: 1px solid var(--line); border-radius: 10px; overflow-x: auto; white-space: pre; }
+.cmd button { flex: none; background: #1d1d1d; color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 0 14px; font: inherit; cursor: pointer; }
+a { color: #e8776d; }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 14px; } td { border-top: 1px solid var(--line); padding: 8px 6px; vertical-align: top; }
+td:first-child { white-space: nowrap; color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Screening Markers</h1>
+  <p class="lead">Crée dans Pro Tools un marker par note prise avec Screening Notes, au bon TC, avec le code et la couleur de chaque personne.</p>
+
+  <h2>1. Installer (une fois par Mac)</h2>
+  <p>Ouvre l’app <b>Terminal</b>, colle cette ligne et appuie sur Entrée :</p>
+  <div class="cmd"><pre id="install">curl -fsSL https://martindetorcy-sound.github.io/screening-notes/mac/install.sh | bash</pre><button type="button" data-copy="install">Copier</button></div>
+  <p>Elle installe <b>Screening Markers</b> dans le dossier <i>Applications</i> de ton compte et l’affiche dans le Finder. Rien d’autre n’est installé : elle utilise ce qui est déjà sur tous les Mac.</p>
+
+  <h2>2. Sur le téléphone</h2>
+  <ol>
+    <li>Sur l’écran d’accueil de l’app, renseigne <b>ton nom</b>, ton <b>code</b> (3 lettres, par ex. MAR) et ta <b>couleur</b>. Chaque personne de la salle fait pareil sur son téléphone.</li>
+    <li>Après le screening, ouvre-le et touche <b>Markers Pro Tools</b>. Envoie le fichier <code>…_markers.txt</code> sur le Mac (AirDrop, mail…).</li>
+  </ol>
+
+  <h2>3. Dans Pro Tools</h2>
+  <ol>
+    <li>Ouvre la session (Pro Tools 2023.3 ou plus récent).</li>
+    <li>Dépose un ou plusieurs fichiers <code>_markers.txt</code> sur <b>Screening Markers</b>, ou double-clique dessus et choisis-les.</li>
+    <li>Confirme : les markers apparaissent sur la règle Markers, nommés <code>MAR DX trop fort</code>, avec la note complète, le nom et le type dans le commentaire du marker.</li>
+  </ol>
+  <p class="note">Les fichiers de plusieurs personnes peuvent aller dans la même session. Relancer deux fois le même fichier crée les markers en double : Annuler (⌘Z) dans Pro Tools les retire.</p>
+
+  <h2>Bon à savoir</h2>
+  <table>
+    <tr><td>Fps</td><td>Si le fps de la session diffère de celui choisi dans l’app, le script le signale et convertit les TC.</td></tr>
+    <tr><td>Couleur</td><td>Le numéro choisi dans l’app (1 à 16) est envoyé à Pro Tools. La teinte exacte dépend de la palette de Pro Tools. Si ta version refuse la couleur, les markers sont créés sans.</td></tr>
+    <tr><td>Nom</td><td>Le nom du marker est coupé à 31 caractères ; le texte complet est dans le commentaire.</td></tr>
+    <tr><td>Compteur</td><td>Le script passe le compteur principal en timecode le temps de créer les markers, puis le remet comme avant.</td></tr>
+    <tr><td>Sans Terminal</td><td>Télécharge <a href="pt-markers.js" download>pt-markers.js</a>, ouvre-le dans <i>Éditeur de script</i>, choisis JavaScript, puis Fichier → Exporter… → Format : Application.</td></tr>
+  </table>
+</main>
+<script>
+for (const b of document.querySelectorAll('[data-copy]')) {
+  b.onclick = async () => {
+    try { await navigator.clipboard.writeText(document.getElementById(b.dataset.copy).textContent); b.textContent = 'Copié'; }
+    catch (_) { b.textContent = '⌘C'; }
+    setTimeout(() => { b.textContent = 'Copier'; }, 1500);
+  };
+}
+</script>
+</body>
+</html>
