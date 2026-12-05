@@ -9,9 +9,10 @@ Web app (PWA) pour dicter des notes pendant un screening, avec un timecode par c
 ## Pendant le screening
 1. Choisir la synchro : **auto sur le pop** (saisir le TC du pop) ou **manuelle** (saisir un TC visible à l'image, puis appuyer sur SYNC quand il s'affiche). Saisir le fps du projet, puis **REC**.
 2. Le micro reste ouvert jusqu'au pop : l'app le détecte (bip 1 kHz), ou on touche l'écran au moment du pop.
-3. Ensuite l'écran est noir, le TC courant reste affiché (discret). **Maintenir le doigt** n'importe où pour parler ; le micro est coupé le reste du temps.
+3. Ensuite l'écran est noir, le TC courant reste affiché (discret), avec **−/+** pour la luminosité. **Micro en haut à gauche** (maintenir pour parler), **stop en haut à droite** (maintenir 1,5 s).
+   - Mode **Voix + texte** : champ de note + 16 raccourcis (4×4, personnalisables sur l'écran d'accueil : DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION + 6 libres) + clavier. La note prend le TC du premier caractère ou raccourci, et se valide avec Entrée (ou ✓).
+   - Mode **Voix seule** : tout l'écran sert de bouton micro.
 4. Appui long sur le TC : se recaler sur un nouveau pop (changement de bobine).
-5. Appui long (1,5 s) sur ■ pour arrêter.
 
 ## Après
 - **Transcrire** : Whisper sur le téléphone (rien ne sort de l'appareil ; modèle téléchargé une fois), ou OpenAI avec sa propre clé.

@@ -55,6 +55,7 @@ const settings = {
   get title() { return $('title').value.trim(); },
   get rate() { return $('rate').value; },
   get mode() { return ls('mode', 'hold'); },
+  get notesMode() { return ls('notes', 'text'); },
   get syncMode() { return ls('sync', 'auto'); },
   get autoPop() { return this.syncMode === 'auto'; },
   get showTC() { return $('showTC').checked; },
@@ -92,6 +93,11 @@ function initSettings() {
   $('dim').oninput = () => { lsSet('dim', $('dim').value); applyDim(); };
   $('engine').onchange = () => { lsSet('engine', $('engine').value); renderEngine(); };
   $('apiKey').onchange = () => lsSet('apiKey', $('apiKey').value.trim());
+  for (const b of $('notesSeg').querySelectorAll('button')) {
+    b.onclick = () => { lsSet('notes', b.dataset.notes); renderMode(); };
+  }
+  renderKeyEditor();
+  $('keyReset').onclick = () => { lsSet('keys', JSON.stringify(DEFAULT_KEYS)); renderKeyEditor(); };
   for (const b of $('modeSeg').querySelectorAll('button')) {
     b.onclick = () => { lsSet('mode', b.dataset.mode); renderMode(); };
   }
@@ -116,7 +122,32 @@ function renderSync() {
   $('recHint').textContent = t(manual ? 'rec_hint_manual' : 'rec_hint_auto');
 }
 function applyDim() { document.documentElement.style.setProperty('--dim', $('dim').value); }
+const DEFAULT_KEYS = ['DX', 'FX', 'BG', 'MX', 'FLY', 'CLIC', 'NOISE', '+', '-', 'TRANSITION', '', '', '', '', '', ''];
+function getKeys() {
+  try {
+    const k = JSON.parse(ls('keys', 'null'));
+    if (Array.isArray(k) && k.length === 16) return k.map((x) => String(x || ''));
+  } catch (_) { /* default */ }
+  return DEFAULT_KEYS.slice();
+}
+function renderKeyEditor() {
+  const box = $('keyEdit');
+  box.textContent = '';
+  const keys = getKeys();
+  keys.forEach((k, i) => {
+    const inp = document.createElement('input');
+    inp.type = 'text';
+    inp.maxLength = 20;
+    inp.value = k;
+    inp.autocapitalize = 'characters';
+    inp.setAttribute('aria-label', String(i + 1));
+    inp.onchange = () => { const all = getKeys(); all[i] = inp.value.trim(); lsSet('keys', JSON.stringify(all)); };
+    box.appendChild(inp);
+  });
+}
+
 function renderMode() {
+  for (const b of $('notesSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.notes === settings.notesMode);
   for (const b of $('modeSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.mode === settings.mode);
 }
 function renderEngine() { $('keyField').style.display = $('engine').value === 'openai' ? '' : 'none'; }
@@ -603,6 +634,8 @@ function save() {
 
 async function stopRecording() {
   if (!rec || rec.stopping) return;
+  if (rec.phase === 'live' && $('noteInput').value.trim()) commitNote();
+  try { $('noteInput').blur(); } catch (_) { /* ignore */ }
   rec.stopping = true;
   if (rec.cur && rec.cur.end === null) closeMic(true);
   const r = rec;
@@ -655,9 +688,39 @@ function releaseWake() {
   try { $('keepAwake').pause(); } catch (_) { /* ignore */ }
 }
 
+// Keeps the live screen inside the part of the screen the keyboard leaves visible.
+function fitViewport() {
+  const vv = window.visualViewport;
+  const live = $('live');
+  if (!vv) { live.style.height = ''; live.style.top = ''; return; }
+  live.style.height = vv.height + 'px';
+  live.style.top = vv.offsetTop + 'px';
+}
+if (window.visualViewport) {
+  window.visualViewport.addEventListener('resize', fitViewport);
+  window.visualViewport.addEventListener('scroll', fitViewport);
+}
+
+function renderKeys() {
+  const box = $('keys');
+  box.textContent = '';
+  for (const k of getKeys()) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (!k) { b.className = 'free'; b.disabled = true; b.tabIndex = -1; } else { b.textContent = k; if (k.length > 7) b.className = 'long'; }
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (k) insertKey(k); });
+    b.addEventListener('click', () => { if (k && document.activeElement !== $('noteInput')) focusNote(); });
+    box.appendChild(b);
+  }
+}
+
 function enterLive() {
   show('live');
+  $('live').classList.toggle('textmode', settings.notesMode === 'text');
   $('tc').classList.toggle('hidden-tc', !settings.showTC);
+  renderKeys();
+  resetNote();
+  fitViewport();
   acquireWake();
   // Ask for full screen on Android; ignored elsewhere.
   try { document.documentElement.requestFullscreen && document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {}); } catch (_) { /* ignore */ }
@@ -692,6 +755,7 @@ function renderLive() {
   const n = s.segments.length + (rec.cur ? 1 : 0);
   const manual = s.syncMode === 'manual';
   $('live').classList.toggle('manual-wait', rec.phase === 'wait' && manual);
+  $('live').classList.toggle('wait', rec.phase === 'wait');
   if (rec.phase === 'wait') {
     $('liveHint').innerHTML = '';
     const p1 = document.createElement('div');
@@ -760,23 +824,79 @@ function syncTap() {
   const tapT = rec.ctx.currentTime;
   if (rec.session.syncMode === 'manual') setPop(tapT, false);
   else setPop(rec.det.snap(tapT) ?? tapT, false);
+  focusNote();
 }
 
-function initLive() {
-  const zone = $('zone');
-  zone.addEventListener('pointerdown', (e) => {
-    e.preventDefault();
+/* ---------------- Text notes ---------------- */
+
+function focusNote() {
+  if (!rec || rec.phase !== 'live' || settings.notesMode !== 'text') return;
+  try { $('noteInput').focus({ preventScroll: true }); } catch (_) { /* ignore */ }
+}
+
+function resetNote() {
+  if (rec) rec.noteStart = null;
+  $('noteInput').value = '';
+  $('noteTC').textContent = '';
+  $('noteForm').classList.remove('active');
+}
+
+// The note's TC is taken when the first character (or shortcut) goes in.
+function startNoteIfNeeded() {
+  if (!rec || rec.phase !== 'live') return false;
+  if (rec.noteStart == null) {
+    rec.noteStart = rec.ctx.currentTime;
+    const s = rec.session;
+    $('noteTC').textContent = formatTC(tcFramesAt(rec.noteStart, s.syncs, s.rate), s.rate);
+    $('noteForm').classList.add('active');
+  }
+  return true;
+}
+
+function insertKey(k) {
+  if (!startNoteIfNeeded()) return;
+  const inp = $('noteInput');
+  const v = inp.value;
+  inp.value = (v && !/\s$/.test(v) ? v + ' ' : v) + k + ' ';
+  buzz(8);
+}
+
+function commitNote() {
+  if (!rec) return;
+  const text = $('noteInput').value.trim();
+  if (!text || rec.noteStart == null) { resetNote(); return; }
+  const s = rec.session;
+  s.segments.push({ id: rec.nextSeg++, kind: 'text', start: rec.noteStart, end: rec.noteStart, text, status: 'typed' });
+  const last = $('lastNote');
+  last.textContent = '✓ ' + $('noteTC').textContent + '  ' + text;
+  last.style.opacity = '1';
+  clearTimeout(commitNote.timer);
+  commitNote.timer = setTimeout(() => { last.style.opacity = '0'; }, 2500);
+  resetNote();
+  buzz(15);
+  save();
+  renderLive();
+}
+
+function changeDim(d) {
+  const v = Math.max(0.08, Math.min(0.9, (+ls('dim', '0.32')) + d));
+  lsSet('dim', v.toFixed(2));
+  $('dim').value = v.toFixed(2);
+  applyDim();
+}
+
+// Push-to-talk on an element: hold (or tap to toggle, per setting) opens the mic.
+function pushToTalk(el, allowSyncTap) {
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault(); // also keeps the keyboard up
     if (!rec) return;
-    if (rec.phase === 'wait') {
-      syncTap();
-      return;
-    }
+    if (rec.phase === 'wait') { if (allowSyncTap) syncTap(); return; }
     if (settings.mode === 'toggle') {
       if (rec.cur && rec.cur.end === null && rec.open) closeMic(); else openMic();
       return;
     }
     rec.pointers.add(e.pointerId);
-    try { zone.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+    try { el.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
     openMic();
   });
   const up = (e) => {
@@ -784,12 +904,31 @@ function initLive() {
     rec.pointers.delete(e.pointerId);
     if (rec.pointers.size === 0) closeMic();
   };
-  zone.addEventListener('pointerup', up);
-  zone.addEventListener('pointercancel', up);
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', up);
+}
+
+function initLive() {
+  pushToTalk($('zone'), true);
+  pushToTalk($('micBtn'), false);
   for (const ev of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart']) {
-    $('live').addEventListener(ev, (e) => e.preventDefault());
+    $('live').addEventListener(ev, (e) => { if (e.target !== $('noteInput') && e.target !== $('resyncTC')) e.preventDefault(); });
   }
   $('live').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+  for (const [id, d] of [['dimDown', -0.06], ['dimUp', 0.06]]) {
+    $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); changeDim(d); });
+  }
+  $('noteInput').addEventListener('input', () => {
+    if ($('noteInput').value.trim()) startNoteIfNeeded();
+    else resetNote();
+  });
+  $('noteForm').addEventListener('submit', (e) => { e.preventDefault(); commitNote(); });
+  $('noteInput').addEventListener('keydown', (e) => {
+    if ((e.key === 'Enter' || e.keyCode === 13) && !e.isComposing) { e.preventDefault(); commitNote(); }
+  });
+  $('noteOk').addEventListener('pointerdown', (e) => { e.preventDefault(); commitNote(); });
+  $('noteOk').addEventListener('click', (e) => e.preventDefault());
 
   holdToFire($('stopBtn'), 1500, () => stopRecording(),
     () => $('live').classList.add('holding-stop'),
@@ -958,6 +1097,10 @@ async function openSession(id) {
   renderSession();
 }
 
+// Voice and text notes, in screening order.
+function sortedSegs(s) { return s.segments.slice().sort((a, b) => a.start - b.start); }
+const isText = (seg) => seg.kind === 'text';
+
 function segTC(s, seg, key = 'start') {
   return formatTC(tcFramesAt(seg[key], s.syncs, s.rate, s.offsetFrames), s.rate);
 }
@@ -980,7 +1123,7 @@ function renderSession() {
     p.textContent = t('no_comments');
     box.appendChild(p);
   }
-  for (const seg of s.segments) {
+  for (const seg of sortedSegs(s)) {
     const row = document.createElement('div');
     row.className = 'comment';
     const h = document.createElement('div');
@@ -990,19 +1133,21 @@ function renderSession() {
     tc.textContent = segTC(s, seg);
     const dur = document.createElement('span');
     dur.className = 'dur';
-    dur.textContent = `${(seg.end - seg.start).toFixed(1)} s`;
+    dur.textContent = isText(seg) ? '' : `${(seg.end - seg.start).toFixed(1)} s`;
+    if (isText(seg)) { const ty = document.createElement('span'); ty.className = 'ctype'; ty.textContent = t('type_text'); dur.appendChild(ty); }
     const play = document.createElement('button');
     play.className = 'play';
     play.type = 'button';
     play.textContent = '▶';
     play.setAttribute('aria-label', t('listen'));
     play.onclick = () => playSegment(seg.id, play);
-    h.append(tc, dur, play);
+    h.append(tc, dur);
+    if (!isText(seg)) h.append(play);
     const ta = document.createElement('textarea');
     ta.rows = 2;
     ta.value = seg.text || '';
     ta.placeholder = seg.status === 'new' ? t('not_transcribed') : seg.status === 'empty' ? t('nothing_audible') : '';
-    ta.onchange = async () => { seg.text = ta.value; seg.status = 'edited'; await put('sessions', s); };
+    ta.onchange = async () => { seg.text = ta.value; if (!isText(seg)) seg.status = 'edited'; await put('sessions', s); };
     row.append(h, ta);
     box.appendChild(row);
   }
@@ -1058,12 +1203,13 @@ function csvCell(v) {
 
 function buildCSV(s) {
   const rows = [t('csv_head')];
-  s.segments.forEach((seg, i) => {
+  sortedSegs(s).forEach((seg, i) => {
     rows.push([
       i + 1,
       segTC(s, seg),
-      segTC(s, seg, 'end'),
-      (seg.end - seg.start).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }),
+      isText(seg) ? '' : segTC(s, seg, 'end'),
+      t(isText(seg) ? 'type_text' : 'type_voice'),
+      isText(seg) ? '' : (seg.end - seg.start).toLocaleString(locale(), { minimumFractionDigits: 1, maximumFractionDigits: 1, useGrouping: false }),
       (seg.text || '').trim(),
       formatClock(seg.start - s.recStart, 1),
     ]);
@@ -1175,7 +1321,7 @@ async function buildClipsZip(s) {
     if (start == null || !data.length) continue;
     const tcSec = tcSecondsAt(s, start);
     const tcLabel = formatTC(Math.floor(tcSec * rateOf(s.rate).fps + 1e-6), s.rate).replace(/:/g, '-');
-    const n = seg ? s.segments.indexOf(seg) + 1 : 0;
+    const n = seg ? sortedSegs(s).indexOf(seg) + 1 : 0;
     const label = seg ? 'C' + String(n).padStart(3, '0') : 'POP';
     const desc = seg ? `${label} ${(seg.text || '').trim()}` : 'POP';
     const head = bwfHeader(s, rate, Math.round(Math.max(0, tcSec) * rate), data.byteLength, desc);
@@ -1395,7 +1541,7 @@ async function transcribe() {
   let todo = s.segments.filter((x) => x.status === 'new' || x.status === 'error');
   if (todo.length === 0) {
     if (!confirm(t('confirm_retranscribe'))) return;
-    todo = s.segments.slice();
+    todo = s.segments.filter((x) => !isText(x));
   }
   transcribing = true;
   $('trBtn').disabled = true;
@@ -1449,7 +1595,7 @@ function initSession() {
     const out = {
       title: s.title, createdAt: s.createdAt, rate: s.rate, popTC: s.popTC, offsetFrames: s.offsetFrames,
       duration: s.duration, syncs: s.syncs.map((x) => ({ audioSeconds: x.t - s.recStart, tc: formatTC(x.frames, s.rate), auto: x.auto })),
-      comments: s.segments.map((seg, i) => ({ n: i + 1, tc: segTC(s, seg), tcOut: segTC(s, seg, 'end'), audioStart: seg.start - s.recStart, audioEnd: seg.end - s.recStart, text: seg.text })),
+      comments: sortedSegs(s).map((seg, i) => ({ n: i + 1, type: isText(seg) ? 'text' : 'voice', tc: segTC(s, seg), tcOut: segTC(s, seg, 'end'), audioStart: seg.start - s.recStart, audioEnd: seg.end - s.recStart, text: seg.text })),
     };
     await deliver([{ blob: new Blob([JSON.stringify(out, null, 2)], { type: 'application/json' }), name: baseName(s) + '.json' }]);
   });
