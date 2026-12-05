@@ -470,6 +470,21 @@ async function startRecording() {
 
 function onBlock(frame, samples) {
   if (!rec) return;
+  // Keep every stream on the audio clock: if the audio thread skipped some frames,
+  // fill the hole with silence (and drop any overlap) so later sounds keep their exact time.
+  if (rec.nextFrame !== undefined && frame !== rec.nextFrame) {
+    if (frame > rec.nextFrame) {
+      let gap = frame - rec.nextFrame;
+      const z = new Float32Array(Math.min(gap, 2048));
+      while (gap > 0) { const k = Math.min(gap, z.length); onBlock(rec.nextFrame, k === z.length ? z : z.subarray(0, k)); gap -= k; }
+    } else {
+      const skip = rec.nextFrame - frame;
+      if (skip >= samples.length) return;
+      samples = samples.subarray(skip);
+      frame = rec.nextFrame;
+    }
+  }
+  rec.nextFrame = frame + samples.length;
   const t0 = frame / rec.ctx.sampleRate;
 
   // Pop detection while waiting.
@@ -1110,6 +1125,114 @@ async function clearExports() {
   } catch (_) { /* nothing to clear */ }
 }
 
+// Exact (not frame-rounded) TC, in seconds since 00:00:00:00, of recording-clock time t.
+function tcSecondsAt(s, t) {
+  let sy = s.syncs[0];
+  for (const c of s.syncs) if (c.t <= t) sy = c;
+  return (sy.frames + s.offsetFrames) / rateOf(s.rate).fps + (t - sy.t);
+}
+
+// WAV header with a 'bext' chunk: TimeReference = samples since midnight = the TC of sample 0.
+function bwfHeader(s, rate, timeRef, dataBytes, description) {
+  const bext = new Uint8Array(602);
+  const bv = new DataView(bext.buffer);
+  const enc = new TextEncoder();
+  const cut = (x, n) => { let b = enc.encode(x); while (b.length > n) { x = x.slice(0, -1); b = enc.encode(x); } return b; };
+  bext.set(cut(description || '', 256), 0);
+  bext.set(cut('Screening Notes', 32), 256);
+  const d = new Date(s.createdAt);
+  const p2 = (x) => String(x).padStart(2, '0');
+  bext.set(enc.encode(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`), 320);
+  bext.set(enc.encode(`${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`), 330);
+  bv.setUint32(338, timeRef >>> 0, true);
+  bv.setUint32(342, Math.floor(timeRef / 4294967296), true);
+  bv.setUint16(346, 1, true);
+  const head = new Uint8Array(12 + 8 + 602 + 8 + 16 + 8);
+  const v = new DataView(head.buffer);
+  let o = 0;
+  const str = (x) => { for (let i = 0; i < x.length; i++) v.setUint8(o++, x.charCodeAt(i)); };
+  const u32 = (x) => { v.setUint32(o, x, true); o += 4; };
+  const u16 = (x) => { v.setUint16(o, x, true); o += 2; };
+  str('RIFF'); u32(4 + 8 + 602 + 8 + 16 + 8 + dataBytes); str('WAVE');
+  str('bext'); u32(602); head.set(bext, o); o += 602;
+  str('fmt '); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
+  str('data'); u32(dataBytes);
+  return head;
+}
+
+// One BWF WAV per comment (plus one for the pop), each stamped with its own start TC,
+// bundled in an uncompressed ZIP. In Pro Tools: import all clips, then Spot → Original Time Stamp.
+async function buildClipsZip(s) {
+  const recs = (await all('pcm', sidRange(s.id))).sort((a, b) => a.seg - b.seg);
+  const base = baseName(s);
+  const files = [];
+  for (const p of recs) {
+    const seg = p.seg === 0 ? null : s.segments.find((x) => x.id === p.seg);
+    if (p.seg !== 0 && !seg) continue;
+    let rate, data, start;
+    if (p.hi) { rate = p.hiRate; data = p.hi; start = p.hiStart; }
+    else { rate = SR16; data = toInt16(p.pcm); start = seg ? seg.start : s.popClip && s.popClip.start; }
+    if (start == null || !data.length) continue;
+    const tcSec = tcSecondsAt(s, start);
+    const tcLabel = formatTC(Math.floor(tcSec * rateOf(s.rate).fps + 1e-6), s.rate).replace(/:/g, '-');
+    const n = seg ? s.segments.indexOf(seg) + 1 : 0;
+    const label = seg ? 'C' + String(n).padStart(3, '0') : 'POP';
+    const desc = seg ? `${label} ${(seg.text || '').trim()}` : 'POP';
+    const head = bwfHeader(s, rate, Math.round(Math.max(0, tcSec) * rate), data.byteLength, desc);
+    const bytes = new Uint8Array(head.length + data.byteLength);
+    bytes.set(head, 0);
+    bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), head.length);
+    files.push({ name: `${base}_${label}_${tcLabel}.wav`, bytes });
+  }
+  if (!files.length) throw new Error(t('err_no_audio'));
+  files.push({ name: base + '.csv', bytes: new Uint8Array(await buildCSV(s).arrayBuffer()) });
+  return makeZip(files);
+}
+
+const CRC_TABLE = (() => {
+  const tb = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; tb[n] = c >>> 0; }
+  return tb;
+})();
+function crc32(u) {
+  let c = 0xffffffff;
+  for (let i = 0; i < u.length; i++) c = CRC_TABLE[(c ^ u[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+// Minimal ZIP writer (stored, no compression: WAVs barely compress anyway).
+function makeZip(files) {
+  const enc = new TextEncoder();
+  const parts = [];
+  const central = [];
+  let offset = 0;
+  const d = new Date();
+  const dosTime = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1);
+  const dosDate = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const f of files) {
+    const name = enc.encode(f.name);
+    const crc = crc32(f.bytes);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, 0, true);
+    lh.setUint16(10, dosTime, true); lh.setUint16(12, dosDate, true); lh.setUint32(14, crc, true);
+    lh.setUint32(18, f.bytes.length, true); lh.setUint32(22, f.bytes.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
+    parts.push(lh.buffer, name, f.bytes);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, 0, true);
+    ch.setUint16(12, dosTime, true); ch.setUint16(14, dosDate, true); ch.setUint32(16, crc, true);
+    ch.setUint32(20, f.bytes.length, true); ch.setUint32(24, f.bytes.length, true); ch.setUint16(28, name.length, true);
+    ch.setUint32(42, offset, true);
+    central.push(ch.buffer, name);
+    offset += 30 + name.length + f.bytes.length;
+  }
+  let csize = 0;
+  for (const c of central) csize += c.byteLength;
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0, 0x06054b50, true); end.setUint16(8, files.length, true); end.setUint16(10, files.length, true);
+  end.setUint32(12, csize, true); end.setUint32(16, offset, true);
+  return new Blob([...parts, ...central, end.buffer], { type: 'application/zip' });
+}
+
 // Broadcast WAV (BWF) for Pro Tools / Resolve / Avid: one file for the whole screening,
 // mono 16-bit at the phone's native rate (usually 48 kHz), with the timecode of its first
 // sample stored in the file. In Pro Tools: Import, then Spot to the original time stamp.
@@ -1129,40 +1252,12 @@ async function buildWav(s, name) {
   }
   items.sort((a, b) => a.at - b.at);
 
-  // Exact (not frame-rounded) TC of the file's first sample, from the sync point that governs it.
-  let sy = s.syncs[0];
-  for (const c of s.syncs) if (c.t <= s.recStart) sy = c;
-  const startSeconds = (sy.frames + s.offsetFrames) / rateOf(s.rate).fps + (s.recStart - sy.t);
-  const timeRef = Math.round(Math.max(0, startSeconds) * rate);
-
-  const bext = new Uint8Array(602);
-  const bv = new DataView(bext.buffer);
-  const enc = new TextEncoder();
-  bext.set(enc.encode(('Screening Notes ' + (s.title || '')).slice(0, 255)), 0);
-  bext.set(enc.encode('Screening Notes'), 256);
-  const d = new Date(s.createdAt);
-  const p2 = (x) => String(x).padStart(2, '0');
-  bext.set(enc.encode(`${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`), 320);
-  bext.set(enc.encode(`${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`), 330);
-  bv.setUint32(338, timeRef >>> 0, true);
-  bv.setUint32(342, Math.floor(timeRef / 4294967296), true);
-  bv.setUint16(346, 1, true);
-
-  const dataBytes = total * 2;
-  const head = new ArrayBuffer(12 + 8 + 602 + 8 + 16 + 8);
-  const v = new DataView(head);
-  let o = 0;
-  const str = (x) => { for (let i = 0; i < x.length; i++) v.setUint8(o++, x.charCodeAt(i)); };
-  const u32 = (x) => { v.setUint32(o, x, true); o += 4; };
-  const u16 = (x) => { v.setUint16(o, x, true); o += 2; };
-  str('RIFF'); u32(4 + 8 + 602 + 8 + 16 + 8 + dataBytes); str('WAVE');
-  str('bext'); u32(602); new Uint8Array(head, o, 602).set(bext); o += 602;
-  str('fmt '); u32(16); u16(1); u16(1); u32(rate); u32(rate * 2); u16(2); u16(16);
-  str('data'); u32(dataBytes);
+  const timeRef = Math.round(Math.max(0, tcSecondsAt(s, s.recStart)) * rate);
+  const head = bwfHeader(s, rate, timeRef, total * 2, 'Screening Notes ' + (s.title || ''));
 
   await clearExports(); // keep only one exported WAV on the phone at a time
   const sink = await makeSink(name);
-  sink.write(new Uint8Array(head));
+  sink.write(head);
   let pos = 0;
   for (const it of items) {
     const at = Math.max(it.at, pos);
@@ -1345,6 +1440,7 @@ async function transcribe() {
 function initSession() {
   $('back').onclick = async () => { cur = null; show('setup'); await renderSessions(); };
   $('trBtn').onclick = () => transcribe();
+  $('dlClips').onclick = () => exportWith(async () => { deliverStatus(t('preparing_wav')); await deliver([{ blob: await buildClipsZip(cur), name: baseName(cur) + '_clips.zip' }]); });
   $('dlCsv').onclick = () => exportWith(async () => deliver([{ blob: buildCSV(cur), name: baseName(cur) + '.csv' }]));
   $('dlAudio').onclick = () => exportWith(async () => deliver([{ blob: await buildAudio(cur), name: baseName(cur) + '.' + cur.ext }]));
   $('dlWav').onclick = () => exportWith(async () => { const name = baseName(cur) + '_TC.wav'; deliverStatus(t('preparing_wav')); await deliver([{ blob: await buildWav(cur, name), name }]); });
@@ -1384,4 +1480,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildWav, buildAudio, openSession, stopRecording };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildWav, buildClipsZip, buildAudio, openSession, stopRecording };

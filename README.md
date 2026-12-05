@@ -17,6 +17,7 @@ Web app (PWA) pour dicter des notes pendant un screening, avec un timecode par c
 - **Transcrire** : Whisper sur le téléphone (rien ne sort de l'appareil ; modèle téléchargé une fois), ou OpenAI avec sa propre clé.
 - **CSV** : un commentaire par ligne avec TC (séparateur `;`, s'ouvre dans Excel FR / Numbers / Sheets).
 - **WAV Pro Tools** : un seul fichier pour tout le screening, à la fréquence du micro (48 kHz en général), avec le timecode de départ intégré (BWF). Dans Pro Tools : importer puis « Spot » au time stamp d'origine. Contient le pop et les commentaires à leur place, silence ailleurs.
+- **Un WAV par commentaire (ZIP)** : chaque prise de parole dans son propre WAV BWF avec son TC de départ en métadonnée (plus le pop et le CSV). Dans Pro Tools : importer tous les clips, puis Spot → Original Time Stamp.
 - **Audio compressé** (Autres exports) : l'enregistrement d'origine du téléphone.
 - **Ajuster la synchro** : décaler tous les TC d'une ou plusieurs images.
 
