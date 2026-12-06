@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION on every release.
-const VERSION = 'sn-v13';
+const VERSION = 'sn-v14';
 const SHELL = [
   './', 'index.html', 'app.js', 'tc.js', 'worklet.js', 'whisper-worker.js',
   'wav-writer.js', 'i18n.js', 'manifest.webmanifest', 'keepawake.mp4',
@@ -24,7 +24,7 @@ self.addEventListener('fetch', (e) => {
   // App files: network first (so updates arrive), cache as fallback (offline in the cinema).
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(e.request)
+      fetch(e.request, { cache: 'no-cache' })
         .then((res) => {
           if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(e.request, copy)); }
           return res;

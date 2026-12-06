@@ -764,16 +764,19 @@ if (window.visualViewport) {
 const KEY_HOLD_MS = 2000;
 let keyEdit = null;
 
-// Biggest font (22 px down to 10 px) that keeps the word on at most 2 lines inside its cell.
+// Biggest font that fills the cell: at most 2 lines, never cutting a word (binary search 10–96 px).
 function fitKeyText(b) {
   const span = b.firstElementChild;
   if (!span || !span.textContent || !b.clientWidth) return;
-  const w = b.clientWidth - 8, h = b.clientHeight - 4;
-  for (let px = 22; px >= 10; px--) {
+  const w = b.clientWidth - 6, h = b.clientHeight - 6;
+  const fits = (px) => {
     b.style.fontSize = px + 'px';
     const r = span.getBoundingClientRect();
-    if (span.getClientRects().length <= 2 && r.width <= w && r.height <= h) return;
-  }
+    return span.getClientRects().length <= 2 && r.width <= w && r.height <= h;
+  };
+  let lo = 10, hi = 96;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (fits(mid)) lo = mid; else hi = mid - 1; }
+  b.style.fontSize = lo + 'px';
 }
 let fitKeysQueued = false;
 function fitKeyTexts() {
