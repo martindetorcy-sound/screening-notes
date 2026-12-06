@@ -26,7 +26,7 @@ td:first-child { white-space: nowrap; color: var(--muted); }
 <body>
 <main>
   <h1>Screening Markers</h1>
-  <p class="lead">Crée dans Pro Tools un marker par note prise avec Screening Notes, au bon TC, avec le code et la couleur de chaque personne.</p>
+  <p class="lead">Crée dans Pro Tools un marker par note prise avec Screening Notes, au bon TC, avec le code et la couleur de chaque personne, à partir des CSV de l’app.</p>
 
   <h2>1. Installer (une fois par Mac)</h2>
   <p>Ouvre l’app <b>Terminal</b>, colle cette ligne et appuie sur Entrée :</p>
@@ -36,13 +36,13 @@ td:first-child { white-space: nowrap; color: var(--muted); }
   <h2>2. Sur le téléphone</h2>
   <ol>
     <li>Sur l’écran d’accueil de l’app, renseigne <b>ton nom</b>, ton <b>code</b> (3 lettres, par ex. MAR) et ta <b>couleur</b>. Chaque personne de la salle fait pareil sur son téléphone.</li>
-    <li>Après le screening, ouvre-le et touche <b>Markers Pro Tools</b>. Envoie le fichier <code>…_markers.txt</code> sur le Mac (AirDrop, mail…).</li>
+    <li>Après le screening, ouvre-le et touche <b>Partager le CSV</b>. Envoie-le sur le Mac (WhatsApp, mail, AirDrop…). Pour voir toutes les notes ensemble ou exporter vers DaVinci, utilise la page <a href="../markers/">Screening Markers</a>.</li>
   </ol>
 
   <h2>3. Dans Pro Tools</h2>
   <ol>
     <li>Ouvre la session (Pro Tools 2023.3 ou plus récent).</li>
-    <li>Dépose un ou plusieurs fichiers <code>_markers.txt</code> sur <b>Screening Markers</b>, ou double-clique dessus et choisis-les.</li>
+    <li>Dépose un ou plusieurs fichiers <code>.csv</code> sur <b>Screening Markers</b> (ceux de chaque personne, ou le CSV de toutes les notes fait par la page Screening Markers), ou double-clique dessus et choisis-les.</li>
     <li>Confirme : les markers apparaissent sur la règle Markers, nommés <code>MAR DX trop fort</code>, avec la note complète, le nom et le type dans le commentaire du marker.</li>
   </ol>
   <p class="note">Les fichiers de plusieurs personnes peuvent aller dans la même session. Relancer deux fois le même fichier crée les markers en double : Annuler (⌘Z) dans Pro Tools les retire.</p>

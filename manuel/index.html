@@ -37,180 +37,166 @@ div[lang] { display: none; } div[lang].on { display: block; }
 
 <!-- ===================== FRANÇAIS ===================== -->
 <div lang="fr">
-<p class="lead">Dicter ou taper des notes pendant un screening, chacune avec son timecode, puis les récupérer dans Pro Tools.</p>
+<p class="lead">Taper des notes pendant un screening, chacune avec son timecode, puis les partager et les transformer en markers Pro Tools ou DaVinci.</p>
 
 <h2>1. Installer l’app</h2>
 <ul>
   <li><b>iPhone :</b> ouvre <a href="https://martindetorcy-sound.github.io/screening-notes/">martindetorcy-sound.github.io/screening-notes</a> dans <b>Safari</b>, bouton Partager → <b>Sur l’écran d’accueil</b>.</li>
   <li><b>Android :</b> même adresse dans <b>Chrome</b>, menu ⋮ → <b>Ajouter à l’écran d’accueil</b> (ou Installer l’app).</li>
-  <li>Lance-la depuis l’icône, et autorise le <b>micro</b> la première fois.</li>
+  <li><b>Clavier noir :</b> sur iPhone il est sombre tout seul. Sur Android, ouvre Gboard → Paramètres → <b>Thème</b> → choisis un thème noir.</li>
 </ul>
 
 <h2>2. Ton identité (une fois)</h2>
-<p>En haut de l’écran d’accueil : <b>ton nom</b>, ton <b>code</b> de 3 lettres (ex. MAR) et ta <b>couleur</b>. Ils servent à reconnaître tes notes dans le CSV, les noms de fichiers et les markers Pro Tools. La langue de l’interface se choisit avec FR / EN / ES.</p>
+<p>Sur l’écran d’accueil : <b>ton nom</b>, ton <b>code</b> de 3 lettres (ex. MAR) et ta <b>couleur</b>. Ils servent à reconnaître tes notes dans le CSV et dans les markers. La langue de l’interface se choisit avec FR / EN / ES.</p>
 
 <h2>3. Avant le screening</h2>
 <ol>
-  <li><b>Titre</b> (facultatif), ex. « Film X, V3 ».</li>
-  <li><b>Synchro</b> :
-    <ul>
-      <li><b>Auto sur le pop</b> : saisis le <b>TC du pop</b> (par défaut 00:59:58:00). L’app détecte le bip 1 kHz ; tu peux aussi toucher l’écran au moment du pop.</li>
-      <li><b>Manuelle sur un TC</b> : saisis un TC visible à l’image, puis touche <b>SYNC</b> au moment où il s’affiche.</li>
-    </ul>
-  </li>
-  <li><b>Fps du projet</b>.</li>
-  <li><b>Prise de notes</b> : <b>Voix + texte</b> (micro + champ de note + raccourcis) ou <b>Voix seule</b> (tout l’écran sert de micro).</li>
-  <li><b>Micro</b> : <i>Maintenir pour parler</i> (conseillé) ou <i>Toucher pour ouvrir / fermer</i>.</li>
-  <li>Touche <b>START SCREENING</b>, en haut de l’écran, <u>avant</u> le pop. Le micro reste ouvert jusqu’au pop (ou au SYNC), puis se ferme.</li>
+  <li><b>TC de synchro</b> : un TC visible à l’image (par ex. 01:00:00:00, ou un TC incrusté).</li>
+  <li><b>Fps du projet</b>, <b>titre</b> (facultatif).</li>
+  <li>Touche <b>START SCREENING</b>, en haut de l’écran.</li>
+  <li>Quand le TC de synchro apparaît à l’image, touche <b>SYNC</b> (n’importe où sur l’écran). Le TC se met à défiler.</li>
 </ol>
 
 <h2>4. Pendant le screening</h2>
-<p>L’écran devient noir et sombre, le TC courant reste affiché au centre pour vérifier la synchro.</p>
+<p>L’écran devient noir et sombre (luminosité réglable sur l’écran d’accueil). Le TC courant reste affiché en haut pour vérifier la synchro.</p>
 <table>
-  <tr><td>Micro</td><td>Bouton <b>en haut à gauche</b> : maintiens-le pour parler. En Voix seule, tout l’écran fait micro.</td></tr>
-  <tr><td>Stop</td><td>Bouton <b>en haut à droite</b> : maintiens <b>1,5 s</b> (le cercle se remplit). Un simple toucher ne fait rien.</td></tr>
-  <tr><td>Luminosité</td><td><b>− / +</b> sous le TC.</td></tr>
-  <tr><td>Note texte</td><td>Tape dans le champ ou touche un raccourci. La note prend le TC du <b>premier caractère ou raccourci</b>. Valide avec <b>Entrée</b> ou ✓.</td></tr>
+  <tr><td>Note</td><td>Tape dans le champ ou touche un raccourci. La note prend le TC du <b>premier caractère ou raccourci</b>. Valide avec <b>Entrée</b> ou ✓.</td></tr>
   <tr><td>Raccourcis</td><td>Tableau de 4×4 cases, <b>2 pages</b> (boutons <b>1</b> / <b>2</b> sous le tableau). Page 1 : DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Page 2 : expressions positives.</td></tr>
-  <tr><td>Modifier une case</td><td>Maintiens la case <b>2 s</b> : elle devient grise, tape le nouveau texte dans le champ, puis Entrée. (Aussi possible avant, dans « Raccourcis des notes texte » sur l’écran d’accueil.)</td></tr>
-  <tr><td>Re-sync</td><td><b>Appui long sur le TC</b> (≈ 1 s) : saisis le TC du prochain pop (changement de bobine, faux pop) puis « Attendre le pop ».</td></tr>
+  <tr><td>Modifier une case</td><td>Maintiens la case <b>2 s</b> : elle devient grise, tape le nouveau texte, puis Entrée. (Aussi possible avant, dans « Raccourcis » sur l’écran d’accueil.)</td></tr>
+  <tr><td>RESYNC</td><td>Bouton sous le TC : saisis un nouveau TC visible à l’image (changement de bobine, décalage), « Préparer la synchro », puis touche <b>SYNC</b> quand il apparaît.</td></tr>
+  <tr><td>Stop</td><td>Bouton <b>en haut à droite</b> : maintiens <b>1,5 s</b> (le cercle se remplit). Un simple toucher ne fait rien.</td></tr>
 </table>
-<p class="note">Sur iPhone, garde l’écran allumé et l’app au premier plan : verrouiller ou changer d’app coupe l’enregistrement.</p>
+<p class="note">Le TC suit l’horloge du téléphone : il reste juste même si l’écran se verrouille. Si l’app se ferme, rouvre-la : elle propose de reprendre le screening.</p>
 
-<h2>5. Après : exporter</h2>
+<h2>5. Après : partager</h2>
 <p>Ouvre le screening dans la liste <b>Screenings enregistrés</b>.</p>
 <table>
-  <tr><td>Transcrire</td><td>Transforme les notes vocales en texte, sur le téléphone (Whisper, modèle téléchargé une fois) ou via OpenAI avec ta clé (Réglages de transcription). Tu peux corriger le texte ensuite.</td></tr>
-  <tr><td>CSV</td><td>Une ligne par note : N°, auteur, TC, type (voix / texte), commentaire. S’ouvre dans Excel, Numbers, Sheets.</td></tr>
-  <tr><td>WAV Pro Tools</td><td>Un seul WAV BWF pour tout le screening, avec son TC de départ : importer puis <b>Spot → Original Time Stamp</b>.</td></tr>
-  <tr><td>Un WAV par commentaire (ZIP)</td><td>Chaque prise de parole dans son WAV avec son propre TC, plus le pop et le CSV. Importer tous les clips puis Spot → Original Time Stamp.</td></tr>
-  <tr><td>Markers Pro Tools</td><td>Fichier <code>…_markers.txt</code> pour créer un marker par note avec l’app Mac <a href="../mac/">Screening Markers</a>.</td></tr>
-  <tr><td>Partager WAV + CSV</td><td>Envoie les deux d’un coup (AirDrop, mail…).</td></tr>
+  <tr><td>Partager le CSV</td><td>Une ligne par note : TC, code, nom, couleur, fps, note, titre. Envoi par WhatsApp, mail, AirDrop… S’ouvre dans Excel, Numbers, Sheets.</td></tr>
+  <tr><td>Partager le texte</td><td>La liste des notes « TC  note » en message (WhatsApp, mail…).</td></tr>
   <tr><td>Ajuster la synchro</td><td><b>−1 / +1 im</b> décale tous les TC si la synchro était décalée.</td></tr>
 </table>
-<p class="note">Les enregistrements restent dans le téléphone. Exporte après chaque screening, puis supprime-le (icône poubelle dans la liste) pour libérer de la place.</p>
+<p class="note">Les exports sont en caractères simples, sans accents (é → e, ñ → n, guillemets droits) pour que Pro Tools, DaVinci et Excel les lisent sans erreur.</p>
 
-<h2>6. Mises à jour</h2>
+<h2>6. Markers Pro Tools et DaVinci</h2>
+<ol>
+  <li>Récupère les CSV de chaque personne sur l’ordinateur.</li>
+  <li>Ouvre la page <a href="../markers/">Screening Markers</a> et dépose-les : toutes les notes apparaissent classées par TC, avec le code et la couleur de chacun.</li>
+  <li><b>DaVinci Resolve</b> : « Markers DaVinci Resolve (.edl) », puis Timeline → Import → Timeline Markers from EDL.</li>
+  <li><b>Pro Tools</b> : installe une fois l’app Mac <a href="../mac/">Screening Markers</a>, ouvre la session, puis dépose le CSV de toutes les notes (ou directement les CSV de chacun) sur l’app.</li>
+</ol>
+
+<h2>7. Mises à jour</h2>
 <p>L’app se met à jour toute seule depuis Internet. Pour avoir la dernière version : <b>ferme complètement l’app</b> (balaye-la dans le sélecteur d’apps) puis <b>rouvre-la</b>. Elle marche aussi hors ligne dans la salle.</p>
 </div>
 
 <!-- ===================== ENGLISH ===================== -->
 <div lang="en">
-<p class="lead">Dictate or type notes during a screening, each with its timecode, then bring them into Pro Tools.</p>
+<p class="lead">Type notes during a screening, each with its timecode, then share them and turn them into Pro Tools or DaVinci markers.</p>
 
 <h2>1. Install the app</h2>
 <ul>
   <li><b>iPhone:</b> open <a href="https://martindetorcy-sound.github.io/screening-notes/">martindetorcy-sound.github.io/screening-notes</a> in <b>Safari</b>, Share button → <b>Add to Home Screen</b>.</li>
   <li><b>Android:</b> same address in <b>Chrome</b>, ⋮ menu → <b>Add to Home screen</b> (or Install app).</li>
-  <li>Launch it from the icon and allow the <b>microphone</b> the first time.</li>
+  <li><b>Black keyboard:</b> on iPhone it is dark automatically. On Android, open Gboard → Settings → <b>Theme</b> → pick a black theme.</li>
 </ul>
 
 <h2>2. Your identity (once)</h2>
-<p>At the top of the home screen: <b>your name</b>, your 3-letter <b>code</b> (e.g. MAR) and your <b>colour</b>. They identify your notes in the CSV, the file names and the Pro Tools markers. Pick the interface language with FR / EN / ES.</p>
+<p>On the home screen: <b>your name</b>, your 3-letter <b>code</b> (e.g. MAR) and your <b>colour</b>. They identify your notes in the CSV and in the markers. Pick the interface language with FR / EN / ES.</p>
 
 <h2>3. Before the screening</h2>
 <ol>
-  <li><b>Title</b> (optional), e.g. “Film X, V3”.</li>
-  <li><b>Sync</b>:
-    <ul>
-      <li><b>Auto on the pop</b>: enter the <b>pop TC</b> (default 00:59:58:00). The app detects the 1 kHz beep; you can also tap the screen at the pop.</li>
-      <li><b>Manual on a TC</b>: enter a TC visible in the picture, then tap <b>SYNC</b> when it appears.</li>
-    </ul>
-  </li>
-  <li><b>Project fps</b>.</li>
-  <li><b>Note taking</b>: <b>Voice + text</b> (mic + note field + shortcuts) or <b>Voice only</b> (the whole screen is the mic).</li>
-  <li><b>Mic</b>: <i>Hold to talk</i> (recommended) or <i>Tap to open / close</i>.</li>
-  <li>Tap <b>START SCREENING</b>, at the top of the screen, <u>before</u> the pop. The mic stays open until the pop (or SYNC), then closes.</li>
+  <li><b>Sync TC</b>: a TC visible in the picture (e.g. 01:00:00:00, or a burnt-in TC).</li>
+  <li><b>Project fps</b>, <b>title</b> (optional).</li>
+  <li>Tap <b>START SCREENING</b>, at the top of the screen.</li>
+  <li>When the sync TC shows in the picture, tap <b>SYNC</b> (anywhere on the screen). The TC starts running.</li>
 </ol>
 
 <h2>4. During the screening</h2>
-<p>The screen turns black and dim; the running TC stays in the centre so you can check sync.</p>
+<p>The screen turns black and dim (brightness is set on the home screen). The running TC stays at the top to check the sync.</p>
 <table>
-  <tr><td>Mic</td><td><b>Top-left</b> button: hold it to talk. In Voice only, the whole screen is the mic.</td></tr>
-  <tr><td>Stop</td><td><b>Top-right</b> button: hold for <b>1.5 s</b> (the ring fills up). A simple tap does nothing.</td></tr>
-  <tr><td>Brightness</td><td><b>− / +</b> under the TC.</td></tr>
-  <tr><td>Text note</td><td>Type in the field or tap a shortcut. The note takes the TC of the <b>first character or shortcut</b>. Confirm with <b>Return</b> or ✓.</td></tr>
-  <tr><td>Shortcuts</td><td>4×4 grid, <b>2 pages</b> (buttons <b>1</b> / <b>2</b> under the grid). Page 1: DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Page 2: positive expressions.</td></tr>
-  <tr><td>Edit a cell</td><td>Hold the cell for <b>2 s</b>: it turns grey, type the new text in the field, then Return. (Also possible beforehand, in “Text note shortcuts” on the home screen.)</td></tr>
-  <tr><td>Re-sync</td><td><b>Long-press the TC</b> (≈ 1 s): enter the TC of the next pop (reel change, false pop), then “Wait for the pop”.</td></tr>
+  <tr><td>Note</td><td>Type in the field or tap a shortcut. The note takes the TC of the <b>first character or shortcut</b>. Confirm with <b>Enter</b> or ✓.</td></tr>
+  <tr><td>Shortcuts</td><td>A 4×4 grid, <b>2 pages</b> (<b>1</b> / <b>2</b> buttons under the grid). Page 1: DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Page 2: positive expressions.</td></tr>
+  <tr><td>Change a box</td><td>Hold the box for <b>2 s</b>: it turns grey, type the new text, then Enter. (Also possible beforehand, under “Shortcuts” on the home screen.)</td></tr>
+  <tr><td>RESYNC</td><td>Button under the TC: enter a new TC visible in the picture (reel change, drift), “Get ready to sync”, then tap <b>SYNC</b> when it shows.</td></tr>
+  <tr><td>Stop</td><td><b>Top-right</b> button: hold for <b>1.5 s</b> (the ring fills). A simple tap does nothing.</td></tr>
 </table>
-<p class="note">On iPhone, keep the screen on and the app in front: locking the phone or switching apps stops the recording.</p>
+<p class="note">The TC follows the phone’s clock: it stays right even if the screen locks. If the app closes, reopen it: it offers to pick the screening up again.</p>
 
-<h2>5. Afterwards: export</h2>
+<h2>5. Afterwards: share</h2>
 <p>Open the screening from the <b>Saved screenings</b> list.</p>
 <table>
-  <tr><td>Transcribe</td><td>Turns voice notes into text, on the phone (Whisper, model downloaded once) or via OpenAI with your own key (Transcription settings). You can correct the text afterwards.</td></tr>
-  <tr><td>CSV</td><td>One row per note: No., author, TC, type (voice / text), comment. Opens in Excel, Numbers, Sheets.</td></tr>
-  <tr><td>Pro Tools WAV</td><td>A single BWF WAV for the whole screening, with its start TC: import, then <b>Spot → Original Time Stamp</b>.</td></tr>
-  <tr><td>One WAV per note (ZIP)</td><td>Each voice note in its own WAV with its own TC, plus the pop and the CSV. Import all the clips, then Spot → Original Time Stamp.</td></tr>
-  <tr><td>Pro Tools markers</td><td><code>…_markers.txt</code> file to create one marker per note with the Mac app <a href="../mac/">Screening Markers</a>.</td></tr>
-  <tr><td>Share WAV + CSV</td><td>Sends both at once (AirDrop, mail…).</td></tr>
+  <tr><td>Share the CSV</td><td>One row per note: TC, code, name, colour, fps, note, title. Send by WhatsApp, mail, AirDrop… Opens in Excel, Numbers, Sheets.</td></tr>
+  <tr><td>Share the text</td><td>The list of notes “TC  note” as a message (WhatsApp, mail…).</td></tr>
   <tr><td>Adjust sync</td><td><b>−1 / +1 fr</b> shifts every TC if the sync was off.</td></tr>
 </table>
-<p class="note">Recordings stay on the phone. Export after each screening, then delete it (bin icon in the list) to free up space.</p>
+<p class="note">Exports use plain characters, no accents (é → e, ñ → n, straight quotes) so Pro Tools, DaVinci and Excel read them without errors.</p>
 
-<h2>6. Updates</h2>
-<p>The app updates itself from the Internet. To get the latest version: <b>fully close the app</b> (swipe it away in the app switcher) and <b>open it again</b>. It also works offline in the theatre.</p>
+<h2>6. Pro Tools and DaVinci markers</h2>
+<ol>
+  <li>Get each person’s CSV onto the computer.</li>
+  <li>Open the <a href="../markers/">Screening Markers</a> page and drop them in: all the notes show sorted by TC, with each person’s code and colour.</li>
+  <li><b>DaVinci Resolve</b>: “DaVinci Resolve markers (.edl)”, then Timeline → Import → Timeline Markers from EDL.</li>
+  <li><b>Pro Tools</b>: install the <a href="../mac/">Screening Markers</a> Mac app once, open the session, then drop the all-notes CSV (or each person’s CSVs directly) on the app.</li>
+</ol>
+
+<h2>7. Updates</h2>
+<p>The app updates itself from the Internet. To get the latest version: <b>fully close the app</b> (swipe it away in the app switcher) and <b>reopen it</b>. It also works offline in the theatre.</p>
 </div>
 
 <!-- ===================== ESPAÑOL ===================== -->
 <div lang="es">
-<p class="lead">Dictar o escribir notas durante un screening, cada una con su timecode, y luego recuperarlas en Pro Tools.</p>
+<p class="lead">Escribir notas durante un screening, cada una con su timecode, y después compartirlas y convertirlas en marcadores de Pro Tools o DaVinci.</p>
 
 <h2>1. Instalar la app</h2>
 <ul>
   <li><b>iPhone:</b> abre <a href="https://martindetorcy-sound.github.io/screening-notes/">martindetorcy-sound.github.io/screening-notes</a> en <b>Safari</b>, botón Compartir → <b>Añadir a pantalla de inicio</b>.</li>
   <li><b>Android:</b> la misma dirección en <b>Chrome</b>, menú ⋮ → <b>Añadir a pantalla de inicio</b> (o Instalar app).</li>
-  <li>Ábrela desde el icono y permite el <b>micrófono</b> la primera vez.</li>
+  <li><b>Teclado negro:</b> en iPhone es oscuro automáticamente. En Android, abre Gboard → Ajustes → <b>Tema</b> → elige un tema negro.</li>
 </ul>
 
 <h2>2. Tu identidad (una vez)</h2>
-<p>Arriba en la pantalla de inicio: <b>tu nombre</b>, tu <b>código</b> de 3 letras (ej. MAR) y tu <b>color</b>. Sirven para reconocer tus notas en el CSV, los nombres de archivo y los marcadores de Pro Tools. El idioma de la interfaz se elige con FR / EN / ES.</p>
+<p>En la pantalla de inicio: <b>tu nombre</b>, tu <b>código</b> de 3 letras (p. ej. MAR) y tu <b>color</b>. Sirven para reconocer tus notas en el CSV y en los marcadores. El idioma de la interfaz se elige con FR / EN / ES.</p>
 
 <h2>3. Antes del screening</h2>
 <ol>
-  <li><b>Título</b> (opcional), ej. «Película X, V3».</li>
-  <li><b>Sincronización</b>:
-    <ul>
-      <li><b>Auto con el pop</b>: escribe el <b>TC del pop</b> (por defecto 00:59:58:00). La app detecta el bip de 1 kHz; también puedes tocar la pantalla en el momento del pop.</li>
-      <li><b>Manual con un TC</b>: escribe un TC visible en la imagen y toca <b>SYNC</b> cuando aparezca.</li>
-    </ul>
-  </li>
-  <li><b>Fps del proyecto</b>.</li>
-  <li><b>Toma de notas</b>: <b>Voz + texto</b> (micro + campo de nota + atajos) o <b>Solo voz</b> (toda la pantalla es el micro).</li>
-  <li><b>Micro</b>: <i>Mantener para hablar</i> (recomendado) o <i>Tocar para abrir / cerrar</i>.</li>
-  <li>Pulsa <b>START SCREENING</b>, arriba de la pantalla, <u>antes</u> del pop. El micro queda abierto hasta el pop (o el SYNC) y luego se cierra.</li>
+  <li><b>TC de sincro</b>: un TC visible en la imagen (p. ej. 01:00:00:00, o un TC incrustado).</li>
+  <li><b>Fps del proyecto</b>, <b>título</b> (opcional).</li>
+  <li>Pulsa <b>START SCREENING</b>, arriba de la pantalla.</li>
+  <li>Cuando el TC de sincro aparezca en la imagen, toca <b>SYNC</b> (en cualquier parte de la pantalla). El TC empieza a correr.</li>
 </ol>
 
 <h2>4. Durante el screening</h2>
-<p>La pantalla se pone negra y oscura; el TC actual queda en el centro para comprobar la sincronización.</p>
+<p>La pantalla se vuelve negra y tenue (el brillo se ajusta en la pantalla de inicio). El TC en curso queda arriba para comprobar la sincro.</p>
 <table>
-  <tr><td>Micro</td><td>Botón <b>arriba a la izquierda</b>: mantenlo pulsado para hablar. En Solo voz, toda la pantalla es el micro.</td></tr>
+  <tr><td>Nota</td><td>Escribe en el campo o toca un atajo. La nota toma el TC del <b>primer carácter o atajo</b>. Confirma con <b>Intro</b> o ✓.</td></tr>
+  <tr><td>Atajos</td><td>Tabla de 4×4 casillas, <b>2 páginas</b> (botones <b>1</b> / <b>2</b> bajo la tabla). Página 1: DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Página 2: expresiones positivas.</td></tr>
+  <tr><td>Cambiar una casilla</td><td>Mantén la casilla <b>2 s</b>: se vuelve gris, escribe el nuevo texto y pulsa Intro. (También antes, en «Atajos» en la pantalla de inicio.)</td></tr>
+  <tr><td>RESYNC</td><td>Botón bajo el TC: escribe un nuevo TC visible en la imagen (cambio de rollo, desfase), «Preparar la sincro», y toca <b>SYNC</b> cuando aparezca.</td></tr>
   <tr><td>Stop</td><td>Botón <b>arriba a la derecha</b>: mantén <b>1,5 s</b> (el círculo se llena). Un toque simple no hace nada.</td></tr>
-  <tr><td>Brillo</td><td><b>− / +</b> debajo del TC.</td></tr>
-  <tr><td>Nota de texto</td><td>Escribe en el campo o toca un atajo. La nota toma el TC del <b>primer carácter o atajo</b>. Valida con <b>Intro</b> o ✓.</td></tr>
-  <tr><td>Atajos</td><td>Tabla de 4×4, <b>2 páginas</b> (botones <b>1</b> / <b>2</b> debajo). Página 1: DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Página 2: expresiones positivas.</td></tr>
-  <tr><td>Cambiar un atajo</td><td>Mantén la casilla <b>2 s</b>: se pone gris, escribe el nuevo texto en el campo y pulsa Intro. (También antes, en los atajos de la pantalla de inicio.)</td></tr>
-  <tr><td>Re-sync</td><td><b>Pulsación larga en el TC</b> (≈ 1 s): escribe el TC del próximo pop (cambio de rollo, pop falso) y luego «Esperar el pop».</td></tr>
 </table>
-<p class="note">En iPhone, deja la pantalla encendida y la app delante: bloquear o cambiar de app corta la grabación.</p>
+<p class="note">El TC sigue el reloj del teléfono: sigue siendo correcto aunque la pantalla se bloquee. Si la app se cierra, vuelve a abrirla: propone retomar el screening.</p>
 
-<h2>5. Después: exportar</h2>
-<p>Abre el screening en la lista de <b>screenings grabados</b>.</p>
+<h2>5. Después: compartir</h2>
+<p>Abre el screening en la lista <b>Screenings guardados</b>.</p>
 <table>
-  <tr><td>Transcribir</td><td>Pasa las notas de voz a texto, en el teléfono (Whisper, modelo descargado una vez) o con OpenAI y tu clave (ajustes de transcripción). Puedes corregir el texto después.</td></tr>
-  <tr><td>CSV</td><td>Una línea por nota: N°, autor, TC, tipo (voz / texto), comentario. Se abre en Excel, Numbers, Sheets.</td></tr>
-  <tr><td>WAV Pro Tools</td><td>Un solo WAV BWF para todo el screening, con su TC de inicio: importar y luego <b>Spot → Original Time Stamp</b>.</td></tr>
-  <tr><td>Un WAV por comentario (ZIP)</td><td>Cada toma de voz en su WAV con su propio TC, más el pop y el CSV. Importar todos los clips y luego Spot → Original Time Stamp.</td></tr>
-  <tr><td>Marcadores Pro Tools</td><td>Archivo <code>…_markers.txt</code> para crear un marcador por nota con la app de Mac <a href="../mac/">Screening Markers</a>.</td></tr>
-  <tr><td>Compartir WAV + CSV</td><td>Envía los dos a la vez (AirDrop, mail…).</td></tr>
-  <tr><td>Ajustar la sincro</td><td><b>−1 / +1 fot.</b> desplaza todos los TC si la sincronización estaba desfasada.</td></tr>
+  <tr><td>Compartir el CSV</td><td>Una fila por nota: TC, código, nombre, color, fps, nota, título. Envío por WhatsApp, correo, AirDrop… Se abre en Excel, Numbers, Sheets.</td></tr>
+  <tr><td>Compartir el texto</td><td>La lista de notas «TC  nota» como mensaje (WhatsApp, correo…).</td></tr>
+  <tr><td>Ajustar la sincro</td><td><b>−1 / +1 fot.</b> desplaza todos los TC si la sincro estaba desfasada.</td></tr>
 </table>
-<p class="note">Las grabaciones se quedan en el teléfono. Exporta después de cada screening y luego bórralo (icono de papelera en la lista) para liberar espacio.</p>
+<p class="note">Las exportaciones usan caracteres simples, sin acentos (é → e, ñ → n, comillas rectas) para que Pro Tools, DaVinci y Excel las lean sin errores.</p>
 
-<h2>6. Actualizaciones</h2>
-<p>La app se actualiza sola desde Internet. Para tener la última versión: <b>cierra la app del todo</b> (deslízala en el selector de apps) y <b>vuelve a abrirla</b>. También funciona sin conexión en la sala.</p>
+<h2>6. Marcadores Pro Tools y DaVinci</h2>
+<ol>
+  <li>Pasa el CSV de cada persona al ordenador.</li>
+  <li>Abre la página <a href="../markers/">Screening Markers</a> y suéltalos: todas las notas aparecen ordenadas por TC, con el código y el color de cada uno.</li>
+  <li><b>DaVinci Resolve</b>: «Marcadores DaVinci Resolve (.edl)», y luego Timeline → Import → Timeline Markers from EDL.</li>
+  <li><b>Pro Tools</b>: instala una vez la app Mac <a href="../mac/">Screening Markers</a>, abre la sesión y suelta el CSV de todas las notas (o directamente los CSV de cada uno) sobre la app.</li>
+</ol>
+
+<h2>7. Actualizaciones</h2>
+<p>La app se actualiza sola desde Internet. Para tener la última versión: <b>cierra la app por completo</b> (deslízala en el selector de apps) y <b>vuelve a abrirla</b>. También funciona sin conexión en la sala.</p>
 </div>
+
 </main>
 <script>
 const T = { fr: 'Manuel d’utilisation', en: 'User guide', es: 'Manual de uso' };

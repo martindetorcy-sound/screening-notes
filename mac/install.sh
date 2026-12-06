@@ -11,5 +11,5 @@ curl -fsSL "$URL" -o "$WORK/pt-markers.js"
 osacompile -l JavaScript -o "$APP" "$WORK/pt-markers.js"
 echo
 echo "OK : « Screening Markers » est installée dans $DEST"
-echo "Double-clique dessus (ou dépose tes fichiers _markers.txt dessus) avec ta session Pro Tools ouverte."
+echo "Double-clique dessus (ou dépose tes fichiers CSV dessus) avec ta session Pro Tools ouverte."
 open -R "$APP"

@@ -1,7 +1,7 @@
 {
   "name": "Screening Notes",
   "short_name": "Screening",
-  "description": "Notes vocales horodatées pendant un screening.",
+  "description": "Notes horodatées pendant un screening.",
   "lang": "fr",
   "start_url": "./",
   "scope": "./",

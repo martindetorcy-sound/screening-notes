@@ -1,14 +1,15 @@
 // Screening Notes → Pro Tools markers
 //
-// Reads a "…_markers.txt" file exported by the Screening Notes app and creates one marker
+// Reads the CSV files exported by the Screening Notes app (one per person, or the merged CSV
+// from the markers page; the earlier "…_markers.txt" files work too) and creates one marker
 // (Memory Location) per note in the Pro Tools session that is open, through Avid's
 // Pro Tools Scripting SDK (PTSL, built into Pro Tools 2023.3 and later).
 //
 // Runs on any Mac with nothing to install: JavaScript for Automation + the system's curl.
-//   • As an app: double-click "Screening Markers.app", or drop one or more markers files on it.
-//   • From Terminal: osascript -l JavaScript pt-markers.js file1_markers.txt [file2 …]
+//   • As an app: double-click "Screening Markers.app", or drop one or more CSV files on it.
+//   • From Terminal: osascript -l JavaScript pt-markers.js notes1.csv [notes2.csv …]
 //
-// Several people's files can go into the same session: each marker starts with the person's
+// Several people's notes can go into the same session: each marker starts with the person's
 // code (e.g. "MAR") and uses their colour.
 
 'use strict';
@@ -23,34 +24,34 @@ var NAME_MAX = 31;
 
 var TXT = {
   fr: {
-    choose: 'Choisis le ou les fichiers « _markers.txt » exportés par Screening Notes',
+    choose: 'Choisis le ou les fichiers CSV exportés par Screening Notes',
     no_pt: 'Pro Tools ne répond pas.\n\nOuvre Pro Tools (2023.3 ou plus récent) avec la session où mettre les markers, puis relance.',
     no_session: 'Aucune session n’est ouverte dans Pro Tools.',
-    bad_file: 'Ce fichier n’est pas un export « Markers Pro Tools » de Screening Notes :\n',
+    bad_file: 'Ce fichier n’est pas un CSV de Screening Notes :\n',
     confirm: 'Ajouter {n} markers dans la session « {session} » ?\n\n{files}',
-    fps_warn: '\n\nAttention : le fps du fichier ({file}) est différent de celui de la session ({session}). Les TC seront convertis.',
+    fps_warn: '\n\nAttention : le fps des notes ({file}) est différent de celui de la session ({session}). Les TC seront convertis.',
     done: '{ok} markers ajoutés dans « {session} ».',
     failed: '\n\n{n} n’ont pas pu être créés :\n{list}',
     add: 'Ajouter', cancel: 'Annuler', voice: 'note vocale',
   },
   en: {
-    choose: 'Choose the “_markers.txt” file(s) exported by Screening Notes',
+    choose: 'Choose the CSV file(s) exported by Screening Notes',
     no_pt: 'Pro Tools is not answering.\n\nOpen Pro Tools (2023.3 or later) with the session that should get the markers, then try again.',
     no_session: 'No session is open in Pro Tools.',
-    bad_file: 'This file is not a Screening Notes “Pro Tools markers” export:\n',
+    bad_file: 'This file is not a Screening Notes CSV:\n',
     confirm: 'Add {n} markers to the session “{session}”?\n\n{files}',
-    fps_warn: '\n\nWarning: the file’s fps ({file}) differs from the session’s ({session}). Timecodes will be converted.',
+    fps_warn: '\n\nWarning: the notes’ fps ({file}) differs from the session’s ({session}). Timecodes will be converted.',
     done: '{ok} markers added to “{session}”.',
     failed: '\n\n{n} could not be created:\n{list}',
     add: 'Add', cancel: 'Cancel', voice: 'voice note',
   },
   es: {
-    choose: 'Elige el o los archivos «_markers.txt» exportados por Screening Notes',
+    choose: 'Elige el o los archivos CSV exportados por Screening Notes',
     no_pt: 'Pro Tools no responde.\n\nAbre Pro Tools (2023.3 o posterior) con la sesión que debe recibir los marcadores y vuelve a intentarlo.',
     no_session: 'No hay ninguna sesión abierta en Pro Tools.',
-    bad_file: 'Este archivo no es una exportación «Marcadores Pro Tools» de Screening Notes:\n',
+    bad_file: 'Este archivo no es un CSV de Screening Notes:\n',
     confirm: '¿Añadir {n} marcadores a la sesión «{session}»?\n\n{files}',
-    fps_warn: '\n\nAtención: los fps del archivo ({file}) son distintos de los de la sesión ({session}). Los TC se convertirán.',
+    fps_warn: '\n\nAtención: los fps de las notas ({file}) son distintos de los de la sesión ({session}). Los TC se convertirán.',
     done: '{ok} marcadores añadidos a «{session}».',
     failed: '\n\n{n} no se pudieron crear:\n{list}',
     add: 'Añadir', cancel: 'Cancelar', voice: 'nota de voz',
@@ -203,29 +204,79 @@ function convertTC(tc, from, to) {
   return framesToTC(Math.round(seconds * to[1]), to);
 }
 
-/* ---------------- Markers file ---------------- */
+/* ---------------- Input files ---------------- */
 
-function parseMarkersFile(text) {
-  if (!text || text.indexOf('#ScreeningNotes markers') !== 0) return null;
-  var meta = {}, notes = [];
-  text.replace(/^﻿/, '').split(/\r?\n/).forEach(function (line) {
-    if (!line) return;
-    var p = line.split('\t');
-    if (line.charAt(0) === '#') { meta[p[0].slice(1)] = p.slice(1).join('\t'); return; }
-    if (p[0] === 'TC') return;
-    if (parseTC(p[0], 1000) === null) return;
-    notes.push({ tc: p[0], type: p[1] || 'text', text: (p.slice(2).join(' ') || '').trim() });
-  });
-  return { meta: meta, notes: notes };
+// CSV with ";", "," or tab as separator, quotes allowed.
+function parseCSV(text) {
+  var first = text.split(/\r?\n/, 1)[0];
+  var sep = [';', '\t', ','].sort(function (a, b) { return first.split(b).length - first.split(a).length; })[0];
+  var rows = [], row = [], cell = '', inQ = false;
+  for (var i = 0; i < text.length; i++) {
+    var c = text.charAt(i);
+    if (inQ) { if (c === '"') { if (text.charAt(i + 1) === '"') { cell += '"'; i++; } else inQ = false; } else cell += c; }
+    else if (c === '"') inQ = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text.charAt(i + 1) === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+function isTC(x) { return /^\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d$/.test(String(x || '').replace(/^\s+|\s+$/g, '')); }
+function trim(x) { return String(x || '').replace(/^\s+|\s+$/g, ''); }
+
+// Returns { notes: [{ tc, tag, name, color, fps, text, type }] }, or null if the file is not ours.
+//  • CSV (current app):  No, TC, Code, Author, Colour, Fps, Note, Title
+//  • CSV (earlier app):  No, Author, TC, TC end, Type, Duration, Comment, Position
+//  • "_markers.txt" (earlier app): #meta lines, then TC <tab> TYPE <tab> TEXT
+function parseInput(text) {
+  if (!text) return null;
+  text = text.replace(/^﻿/, '');
+  var notes = [];
+  if (text.indexOf('#ScreeningNotes markers') === 0) {
+    var meta = {};
+    text.split(/\r?\n/).forEach(function (line) {
+      if (!line) return;
+      var p = line.split('\t');
+      if (line.charAt(0) === '#') { meta[p[0].slice(1)] = p.slice(1).join('\t'); return; }
+      if (!isTC(p[0])) return;
+      notes.push({ tc: p[0], tag: trim(meta.tag), name: trim(meta.user), color: parseInt(meta.color, 10) || 0, fps: meta.fps || '', text: trim(p.slice(2).join(' ')), type: p[1] || 'text' });
+    });
+    return notes.length ? { notes: notes, lang: meta.lang } : null;
+  }
+  var rows = parseCSV(text);
+  if (!rows.length) return null;
+  var old = !isTC(rows[0][1]) && trim(rows[0][2]).toLowerCase() === 'tc';
+  for (var i = 0; i < rows.length; i++) {
+    var r = rows[i];
+    if (old) {
+      if (!isTC(r[2])) continue;
+      notes.push({ tc: trim(r[2]), tag: trim(r[1]).toUpperCase(), name: trim(r[1]), color: 0, fps: '', text: trim(r[6]), type: 'text' });
+    } else {
+      if (!isTC(r[1])) continue;
+      notes.push({ tc: trim(r[1]), tag: trim(r[2]).toUpperCase(), name: trim(r[3]), color: parseInt(r[4], 10) || 0, fps: trim(r[5]), text: trim(r[6]), type: 'text' });
+    }
+  }
+  return notes.length ? { notes: notes } : null;
 }
 
-function markerFor(note, meta, index) {
-  var tag = (meta.tag || '').trim();
-  var body = note.text || (tr('voice') + ' ' + index);
-  var name = (tag ? tag + ' ' : '') + body;
-  if (name.length > NAME_MAX) name = name.slice(0, NAME_MAX - 1) + '…';
-  var who = meta.user ? meta.user + (tag ? ' (' + tag + ')' : '') : tag;
-  var comments = [who, note.type === 'voice' ? tr('voice') : '', note.text].filter(function (x) { return x; }).join(' · ');
+// Plain ASCII, like the app's exports (é → e, typographic quotes and dashes replaced).
+var ASCII_MAP = { 'œ': 'oe', 'Œ': 'OE', 'æ': 'ae', 'Æ': 'AE', 'ß': 'ss', 'ø': 'o', 'Ø': 'O', '‘': "'", '’': "'", '‚': "'", '“': '"', '”': '"', '„': '"', '«': '"', '»': '"', '–': '-', '—': '-', '−': '-', '…': '...', '•': '-', '·': '-', '\u00a0': ' ', '\u202f': ' ' };
+function ascii(x) {
+  var s = String(x || '').replace(/[^\x00-\x7f]/g, function (c) { return ASCII_MAP[c] || c; });
+  if (s.normalize) s = s.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return s.replace(/[¡¿]/g, '').replace(/[\t\r\n]+/g, ' ').replace(/[^\x20-\x7e]/g, '').replace(/ {2,}/g, ' ').replace(/^\s+|\s+$/g, '');
+}
+
+function markerFor(note, index) {
+  var tag = ascii(note.tag);
+  var text = ascii(note.text);
+  var body = text || (tr('voice') + ' ' + index);
+  var name = ascii((tag ? tag + ' ' : '') + body);
+  if (name.length > NAME_MAX) name = name.slice(0, NAME_MAX).replace(/\s+$/, '');
+  note = { name: ascii(note.name), type: note.type, text: text };
+  var who = note.name ? note.name + (tag && tag !== note.name.toUpperCase() ? ' (' + tag + ')' : '') : tag;
+  var comments = ascii([who, note.type === 'voice' ? tr('voice') : '', note.text].filter(function (x) { return x; }).join(' - '));
   return { name: name, comments: comments };
 }
 
@@ -234,12 +285,12 @@ function markerFor(note, meta, index) {
 function createMarkers(files, ui) {
   var parsed = [];
   for (var i = 0; i < files.length; i++) {
-    var p = parseMarkersFile(readText(files[i]));
+    var p = parseInput(readText(files[i]));
     if (!p) { ui.alert(tr('bad_file') + files[i]); return; }
     p.path = files[i];
     parsed.push(p);
   }
-  lang = (parsed[0] && parsed[0].meta.lang) || lang;
+  if (parsed[0] && parsed[0].lang) lang = parsed[0].lang;
 
   var sid;
   try {
@@ -257,9 +308,14 @@ function createMarkers(files, ui) {
   var total = 0, summary = [], warn = '';
   parsed.forEach(function (p) {
     total += p.notes.length;
-    summary.push((p.meta.user || p.meta.tag || '?') + ' : ' + p.notes.length + ' — ' + p.path.split('/').pop());
-    var r = APP_RATES[p.meta.fps];
-    if (sessionRate && r && !sameRate(r, sessionRate) && !warn) warn = tr('fps_warn', { file: rateLabel(r), session: rateLabel(sessionRate) });
+    var who = [];
+    p.notes.forEach(function (n) {
+      var w = n.name || n.tag || '?';
+      if (who.indexOf(w) < 0) who.push(w);
+      var r = APP_RATES[n.fps];
+      if (sessionRate && r && !sameRate(r, sessionRate) && !warn) warn = tr('fps_warn', { file: rateLabel(r), session: rateLabel(sessionRate) });
+    });
+    summary.push(who.join(', ') + ' : ' + p.notes.length + ' — ' + p.path.split('/').pop());
   });
   if (!ui.confirm(tr('confirm', { n: total, session: session, files: summary.join('\n') }) + warn)) return;
 
@@ -267,19 +323,20 @@ function createMarkers(files, ui) {
   var previous = null;
   try {
     var c = grpc(CMD.GetMainCounterFormat, sid, null);
-    if (c.current_type && c.current_type !== 'TLType_TimeCode') {
-      previous = c.current_type;
-      grpc(CMD.SetMainCounterFormat, sid, { location_type: 'TLType_TimeCode' });
+    var currentScale = c.current_setting || c.current_type || '';
+    if (currentScale && !/time\s*code/i.test(currentScale)) {
+      previous = currentScale;
+      grpc(CMD.SetMainCounterFormat, sid, { time_scale: 'TimeCode' });
     }
   } catch (e) { /* older Pro Tools: assume timecode */ }
 
   var ok = 0, failed = [];
   try {
     parsed.forEach(function (p) {
-      var color = parseInt(p.meta.color, 10);
       p.notes.forEach(function (note, k) {
-        var m = markerFor(note, p.meta, k + 1);
-        var tc = convertTC(note.tc, APP_RATES[p.meta.fps], sessionRate);
+        var color = note.color;
+        var m = markerFor(note, k + 1);
+        var tc = convertTC(note.tc.replace(/[;.]/g, ':'), APP_RATES[note.fps], sessionRate);
         var body = {
           name: m.name, start_time: tc, end_time: tc,
           time_properties: 'TP_Marker', reference: 'MLR_Absolute', location: 'MLC_MainRuler',
@@ -300,7 +357,7 @@ function createMarkers(files, ui) {
       });
     });
   } finally {
-    if (previous) { try { grpc(CMD.SetMainCounterFormat, sid, { location_type: previous }); } catch (e) { /* ignore */ } }
+    if (previous) { try { grpc(CMD.SetMainCounterFormat, sid, { time_scale: previous }); } catch (e) { /* ignore */ } }
   }
   var msg = tr('done', { ok: ok, session: session });
   if (failed.length) msg += tr('failed', { n: failed.length, list: failed.slice(0, 12).join('\n') });
@@ -346,5 +403,5 @@ function run(argv) {
 }
 
 if (!IS_JXA && typeof module !== 'undefined') {
-  module.exports = { encodeRequest: encodeRequest, decodeResponse: decodeResponse, parseMarkersFile: parseMarkersFile, markerFor: markerFor, convertTC: convertTC, framesToTC: framesToTC, createMarkers: createMarkers, cleanup: cleanup, APP_RATES: APP_RATES, PT_RATES: PT_RATES, setURL: function (u) { PTSL_URL = u; } };
+  module.exports = { encodeRequest: encodeRequest, decodeResponse: decodeResponse, parseInput: parseInput, markerFor: markerFor, convertTC: convertTC, framesToTC: framesToTC, createMarkers: createMarkers, cleanup: cleanup, APP_RATES: APP_RATES, PT_RATES: PT_RATES, setURL: function (u) { PTSL_URL = u; } };
 }

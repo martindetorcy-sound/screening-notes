@@ -1,0 +1,259 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screening Markers</title>
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+:root { --bg: #0b0b0b; --fg: #d6d6d6; --muted: #8a8a8a; --line: #242424; --field: #141414; --accent: #d23b2f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 820px; margin: 0 auto; padding: 28px 16px 56px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 24px; margin: 0; }
+.langs { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.langs button { background: none; border: 0; color: var(--muted); padding: 6px 10px; font: 600 13px/1 inherit; cursor: pointer; }
+.langs button.sel { background: #1d1d1d; color: var(--fg); }
+.lead { color: var(--muted); margin: 8px 0 22px; }
+h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 30px 0 10px; }
+#drop { display: block; border: 2px dashed #333; border-radius: 14px; padding: 28px 16px; text-align: center; color: var(--muted); cursor: pointer; }
+#drop.over { border-color: var(--accent); color: var(--fg); }
+#drop b { color: var(--fg); }
+#files { list-style: none; padding: 0; margin: 12px 0 0; font-size: 14px; }
+#files li { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--line); }
+#files li:last-child { border-bottom: 1px solid var(--line); }
+#files .n { color: var(--muted); margin-left: auto; white-space: nowrap; }
+#files button { background: none; border: 0; color: var(--muted); cursor: pointer; font-size: 18px; }
+.warn { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: #e8a39b; font-size: 14px; }
+.btns { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.btn { background: #1a1a1a; color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; font: inherit; cursor: pointer; text-align: left; }
+.btn small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+.btn:disabled { opacity: .4; cursor: default; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; }
+td, th { border-top: 1px solid var(--line); padding: 7px 6px; text-align: left; vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
+td.tc { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chip { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+.muted { color: var(--muted); }
+a { color: #e8776d; }
+.empty { color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <div class="top"><h1>Screening Markers</h1><div class="langs" id="langs"><button data-l="fr">FR</button><button data-l="en">EN</button><button data-l="es">ES</button></div></div>
+  <p class="lead" data-t="lead"></p>
+
+  <label id="drop"><input id="pick" type="file" accept=".csv,.txt,text/csv,text/plain" multiple hidden><span data-t="drop"></span></label>
+  <ul id="files"></ul>
+  <p id="warn" class="warn" hidden></p>
+
+  <h2 data-t="export"></h2>
+  <div class="btns">
+    <button id="dlCsv" class="btn" disabled><span data-t="csv"></span><small data-t="csv_sub"></small></button>
+    <button id="dlEdl" class="btn" disabled><span data-t="edl"></span><small data-t="edl_sub"></small></button>
+  </div>
+  <p class="muted" style="font-size:14px" data-t="pt_help" data-html></p>
+
+  <h2 id="listHead"></h2>
+  <div id="list"><p class="empty" data-t="none"></p></div>
+</main>
+
+<script type="module">
+import { parseTC, formatTC, rateOf, RATES } from '../tc.js';
+import { ascii, fileSafe } from '../clean.js';
+
+const $ = (id) => document.getElementById(id);
+const TXT = {
+  fr: {
+    lead: 'Rassemble les CSV envoyés par chaque personne (WhatsApp, mail…) en une seule liste de notes classées par TC, puis crée les markers pour Pro Tools ou DaVinci Resolve. Tout reste sur ton ordinateur.',
+    drop: '<b>Dépose les fichiers CSV ici</b> ou clique pour les choisir (plusieurs à la fois).',
+    export: 'Exporter', csv: 'CSV de toutes les notes', csv_sub: 'Pour Pro Tools : à déposer sur l’app Screening Markers (Mac).',
+    edl: 'Markers DaVinci Resolve (.edl)', edl_sub: 'Timeline → Import → Timeline Markers from EDL.',
+    pt_help: 'Pro Tools : installe une fois l’app <a href="../mac/">Screening Markers</a> sur le Mac, ouvre la session, puis dépose ce CSV (ou directement les CSV de chacun) sur l’app. Chaque marker porte le code et la couleur de la personne.',
+    none: 'Aucun fichier pour l’instant.', notes: 'Notes ({n})', who: 'Qui', note: 'Note',
+    bad: 'n’est pas un CSV de Screening Notes', fps: 'Attention : les fichiers n’ont pas tous le même fps ({list}). Vérifie avant d’importer.', dup: '{n} notes en double ignorées (même fichier ajouté deux fois ?).', remove: 'Retirer',
+  },
+  en: {
+    lead: 'Gathers the CSVs sent by each person (WhatsApp, mail…) into one list of notes sorted by TC, then creates the markers for Pro Tools or DaVinci Resolve. Everything stays on your computer.',
+    drop: '<b>Drop the CSV files here</b> or click to choose them (several at once).',
+    export: 'Export', csv: 'CSV of all the notes', csv_sub: 'For Pro Tools: drop it on the Screening Markers app (Mac).',
+    edl: 'DaVinci Resolve markers (.edl)', edl_sub: 'Timeline → Import → Timeline Markers from EDL.',
+    pt_help: 'Pro Tools: install the <a href="../mac/">Screening Markers</a> app once on the Mac, open the session, then drop this CSV (or each person’s CSVs directly) on the app. Each marker carries the person’s code and colour.',
+    none: 'No files yet.', notes: 'Notes ({n})', who: 'Who', note: 'Note',
+    bad: 'is not a Screening Notes CSV', fps: 'Warning: the files do not all have the same fps ({list}). Check before importing.', dup: '{n} duplicate notes skipped (same file added twice?).', remove: 'Remove',
+  },
+  es: {
+    lead: 'Reúne los CSV que envía cada persona (WhatsApp, correo…) en una sola lista de notas ordenadas por TC, y crea los marcadores para Pro Tools o DaVinci Resolve. Todo se queda en tu ordenador.',
+    drop: '<b>Suelta aquí los archivos CSV</b> o haz clic para elegirlos (varios a la vez).',
+    export: 'Exportar', csv: 'CSV de todas las notas', csv_sub: 'Para Pro Tools: suéltalo sobre la app Screening Markers (Mac).',
+    edl: 'Marcadores DaVinci Resolve (.edl)', edl_sub: 'Timeline → Import → Timeline Markers from EDL.',
+    pt_help: 'Pro Tools: instala una vez la app <a href="../mac/">Screening Markers</a> en el Mac, abre la sesión y suelta este CSV (o directamente los CSV de cada uno) sobre la app. Cada marcador lleva el código y el color de la persona.',
+    none: 'Ningún archivo por ahora.', notes: 'Notas ({n})', who: 'Quién', note: 'Nota',
+    bad: 'no es un CSV de Screening Notes', fps: 'Atención: los archivos no tienen todos los mismos fps ({list}). Compruébalo antes de importar.', dup: '{n} notas duplicadas ignoradas (¿mismo archivo añadido dos veces?).', remove: 'Quitar',
+  },
+};
+let lang = (localStorage.getItem('sn.lang') || navigator.language || 'fr').slice(0, 2);
+if (!TXT[lang]) lang = 'en';
+const tr = (k, v) => { let s = TXT[lang][k] ?? TXT.fr[k] ?? k; if (v) s = s.replace(/\{(\w+)\}/g, (_, x) => v[x] ?? ''); return s; };
+
+const PT_COLORS = ['#c8463c', '#d9822b', '#d9b62b', '#9bbf3a', '#3fa34d', '#36a58f', '#3a9fc8', '#3d6fd1', '#6a55d6', '#9a4fd0', '#c64fb5', '#d1577e', '#8a6a4f', '#7d8a95', '#b9b9b9', '#5f6b4e'];
+// Closest DaVinci Resolve marker colour for each Pro Tools colour slot.
+const RESOLVE = ['Red', 'Sand', 'Yellow', 'Lemon', 'Green', 'Mint', 'Cyan', 'Blue', 'Lavender', 'Purple', 'Fuchsia', 'Pink', 'Cocoa', 'Sky', 'Cream', 'Green'];
+
+let files = []; // { name, notes: [...] }
+
+// CSV with ";", "," or tab, quotes allowed.
+function parseCSV(text) {
+  text = text.replace(/^﻿/, '');
+  const first = text.split(/\r?\n/, 1)[0];
+  const sep = [';', '\t', ','].sort((a, b) => first.split(b).length - first.split(a).length)[0];
+  const rows = []; let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true;
+    else if (c === sep) { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); rows.push(row); row = []; cell = ''; }
+    else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+
+const isTC = (x) => /^\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d$/.test((x || '').trim());
+
+// Current format: No, TC, Code, Author, Colour, Fps, Note, Title.
+// Earlier format: No, Author, TC, TC end, Type, Duration, Comment, Position.
+function readFile(name, text) {
+  const rows = parseCSV(text);
+  if (rows.length < 1) return null;
+  const head = rows[0].map((x) => x.trim().toLowerCase());
+  const body = isTC(rows[0][1]) || isTC(rows[0][2]) ? rows : rows.slice(1);
+  const old = head[1] && !isTC(rows[0][1]) && head[2] === 'tc';
+  const notes = [];
+  for (const r of body) {
+    if (old) {
+      if (!isTC(r[2])) continue;
+      notes.push({ tc: r[2].trim(), tag: ascii(r[1]).toUpperCase(), name: ascii(r[1]), color: 0, fps: '', text: ascii(r[6]), title: '' });
+    } else {
+      if (!isTC(r[1])) continue;
+      notes.push({ tc: r[1].trim(), tag: ascii(r[2]).toUpperCase(), name: ascii(r[3]), color: Math.min(16, Math.max(0, parseInt(r[4], 10) || 0)), fps: (r[5] || '').trim(), text: ascii(r[6]), title: ascii(r[7]) });
+    }
+  }
+  return notes.length ? { name, notes } : null;
+}
+
+function merged() {
+  const seen = new Set(); let dup = 0; const out = [];
+  for (const f of files) for (const n of f.notes) {
+    const key = [n.tc, n.tag, n.text].join('|');
+    if (seen.has(key)) { dup++; continue; }
+    seen.add(key); out.push(n);
+  }
+  out.sort((a, b) => a.tc.replace(/\D/g, '').localeCompare(b.tc.replace(/\D/g, '')) || a.tag.localeCompare(b.tag));
+  return { notes: out, dup };
+}
+
+function render() {
+  const ul = $('files'); ul.textContent = '';
+  files.forEach((f, i) => {
+    const li = document.createElement('li');
+    const n = f.notes[0];
+    const chip = document.createElement('span'); chip.className = 'chip'; chip.style.background = PT_COLORS[(n.color || 15) - 1];
+    const label = document.createElement('span'); label.textContent = `${n.name || n.tag || '?'} · ${f.name}`;
+    const cnt = document.createElement('span'); cnt.className = 'n'; cnt.textContent = f.notes.length;
+    const rm = document.createElement('button'); rm.textContent = '×'; rm.title = tr('remove'); rm.onclick = () => { files.splice(i, 1); render(); };
+    li.append(chip, label, cnt, rm); ul.appendChild(li);
+  });
+  const { notes, dup } = merged();
+  const rates = [...new Set(notes.map((n) => n.fps).filter(Boolean))];
+  const w = [];
+  if (rates.length > 1) w.push(tr('fps', { list: rates.join(', ') }));
+  if (dup) w.push(tr('dup', { n: dup }));
+  $('warn').hidden = !w.length; $('warn').textContent = w.join(' ');
+  $('dlCsv').disabled = $('dlEdl').disabled = !notes.length;
+  $('listHead').textContent = tr('notes', { n: notes.length });
+  const box = $('list'); box.textContent = '';
+  if (!notes.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = tr('none'); box.appendChild(p); return; }
+  const tb = document.createElement('table');
+  tb.innerHTML = `<tr><th>TC</th><th>${tr('who')}</th><th>${tr('note')}</th></tr>`;
+  for (const n of notes) {
+    const tr_ = document.createElement('tr');
+    const a = document.createElement('td'); a.className = 'tc'; a.textContent = n.tc;
+    const b = document.createElement('td'); const chip = document.createElement('span'); chip.className = 'chip'; chip.style.background = PT_COLORS[(n.color || 15) - 1]; b.append(chip, n.tag || n.name);
+    const c = document.createElement('td'); c.textContent = n.text;
+    tr_.append(a, b, c); tb.appendChild(tr_);
+  }
+  box.appendChild(tb);
+}
+
+async function addFiles(list) {
+  const bad = [];
+  for (const f of list) {
+    const r = readFile(f.name, await f.text());
+    if (r) files.push(r); else bad.push(f.name);
+  }
+  render();
+  if (bad.length) { $('warn').hidden = false; $('warn').textContent = bad.map((b) => `${b} ${tr('bad')}`).join(' · ') + '.' + ($('warn').textContent ? ' ' + $('warn').textContent : ''); }
+}
+
+function save(text, name, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 30000);
+}
+const stamp = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+const titleOf = (notes) => fileSafe((notes.find((n) => n.title) || {}).title || '') || 'screening';
+
+function exportCSV() {
+  const { notes } = merged();
+  const cell = (v) => { const x = String(v ?? ''); return /[;"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
+  const rows = [['No', 'TC', 'Code', 'Auteur', 'Couleur', 'Fps', 'Note', 'Titre']];
+  notes.forEach((n, i) => rows.push([i + 1, n.tc, n.tag, n.name, n.color || '', n.fps, n.text, n.title]));
+  save(rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n', `${titleOf(notes)}_toutes-les-notes_${stamp()}.csv`, 'text/csv');
+}
+
+// CMX 3600 EDL that Resolve reads as timeline markers (one 1-frame event per note).
+function exportEDL() {
+  const { notes } = merged();
+  const fps = (notes.find((n) => n.fps) || {}).fps || '24';
+  const key = RATES[fps] ? fps : '24';
+  const out = ['TITLE: ' + (titleOf(notes) || 'Screening Notes'), 'FCM: NON-DROP FRAME', ''];
+  notes.forEach((n, i) => {
+    const f = parseTC(n.tc, key);
+    if (f === null) return;
+    const a = formatTC(f, key), b = formatTC(f + 1, key);
+    out.push(`${String(i + 1).padStart(3, '0')}  001      V     C        ${a} ${b} ${a} ${b}  `);
+    out.push(` |C:ResolveColor${RESOLVE[(n.color || 8) - 1]} |M:${((n.tag ? n.tag + ' ' : '') + n.text).replace(/\|/g, '/')} |D:1`);
+    out.push('');
+  });
+  save(out.join('\r\n'), `${titleOf(notes)}_markers_${stamp()}.edl`, 'text/plain');
+}
+
+function applyLang() {
+  document.documentElement.lang = lang;
+  for (const b of $('langs').children) b.classList.toggle('sel', b.dataset.l === lang);
+  for (const el of document.querySelectorAll('[data-t]')) {
+    if (el.dataset.t === 'drop' || el.hasAttribute('data-html')) el.innerHTML = tr(el.dataset.t); else el.textContent = tr(el.dataset.t);
+  }
+  render();
+}
+for (const b of $('langs').children) b.onclick = () => { lang = b.dataset.l; try { localStorage.setItem('sn.lang', lang); } catch (_) {} applyLang(); };
+$('pick').onchange = () => { addFiles([...$('pick').files]); $('pick').value = ''; };
+const drop = $('drop');
+for (const ev of ['dragenter', 'dragover']) drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); });
+for (const ev of ['dragleave', 'drop']) drop.addEventListener(ev, () => drop.classList.remove('over'));
+drop.addEventListener('drop', (e) => { e.preventDefault(); addFiles([...e.dataTransfer.files]); });
+document.addEventListener('dragover', (e) => e.preventDefault());
+document.addEventListener('drop', (e) => { if (!drop.contains(e.target)) { e.preventDefault(); addFiles([...e.dataTransfer.files]); } });
+$('dlCsv').onclick = exportCSV;
+$('dlEdl').onclick = exportEDL;
+applyLang();
+window.__mk = { readFile, merged, get files() { return files; } };
+</script>
+</body>
+</html>
