@@ -97,7 +97,7 @@ function initSettings() {
     b.onclick = () => { lsSet('notes', b.dataset.notes); renderMode(); };
   }
   renderKeyEditor();
-  $('keyReset').onclick = () => { setKeys(0, DEFAULT_KEYS); setKeys(1, Array(16).fill('')); renderKeyEditor(); };
+  $('keyReset').onclick = () => { setKeys(0, defaultKeys(0)); setKeys(1, defaultKeys(1)); renderKeyEditor(); };
   for (const b of $('modeSeg').querySelectorAll('button')) {
     b.onclick = () => { lsSet('mode', b.dataset.mode); renderMode(); };
   }
@@ -167,12 +167,16 @@ function initUser() {
 const DEFAULT_KEYS = ['DX', 'FX', 'BG', 'MX', 'FLY', 'CLIC', 'NOISE', '+', '-', 'TRANSITION', '', '', '', '', '', ''];
 // Two pages of 16 shortcuts: page 0 stored under 'keys' (as before), page 1 under 'keys2'.
 const KEY_STORE = ['keys', 'keys2'];
+const DEFAULT_KEYS2 = ['Bien', 'muy bien', 'fantástico', 'eres un genio', 'que maravilla', 'mas motor', 'mas moto', 'eres un mago',
+  'que genialidad', 'Oh La La', 'perfecto', 'Sos un crack', 'De diez', 'Golazo', 'Bárbaro', 'Es una masa, che'];
+const defaultKeys = (page) => (page === 0 ? DEFAULT_KEYS : DEFAULT_KEYS2).slice();
 function getKeys(page = keyPage()) {
   try {
     const k = JSON.parse(ls(KEY_STORE[page], 'null'));
-    if (Array.isArray(k) && k.length === 16) return k.map((x) => String(x || ''));
+    // An all-empty page 2 was saved by the first two-page version: give it the defaults.
+    if (Array.isArray(k) && k.length === 16 && (page === 0 || k.some((x) => x))) return k.map((x) => String(x || ''));
   } catch (_) { /* default */ }
-  return page === 0 ? DEFAULT_KEYS.slice() : Array(16).fill('');
+  return defaultKeys(page);
 }
 function setKeys(page, arr) { lsSet(KEY_STORE[page], JSON.stringify(arr)); }
 function keyPage() { return ls('keyPage', '0') === '1' ? 1 : 0; }
