@@ -752,6 +752,7 @@ function fitViewport() {
   if (!vv) { live.style.height = ''; live.style.top = ''; return; }
   live.style.height = vv.height + 'px';
   live.style.top = vv.offsetTop + 'px';
+  fitKeyTexts();
 }
 if (window.visualViewport) {
   window.visualViewport.addEventListener('resize', fitViewport);
@@ -763,6 +764,35 @@ if (window.visualViewport) {
 const KEY_HOLD_MS = 2000;
 let keyEdit = null;
 
+// Biggest font (22 px down to 10 px) that keeps the word on at most 2 lines inside its cell.
+function fitKeyText(b) {
+  const span = b.firstElementChild;
+  if (!span || !span.textContent || !b.clientWidth) return;
+  const w = b.clientWidth - 8, h = b.clientHeight - 4;
+  for (let px = 22; px >= 10; px--) {
+    b.style.fontSize = px + 'px';
+    const r = span.getBoundingClientRect();
+    if (span.getClientRects().length <= 2 && r.width <= w && r.height <= h) return;
+  }
+}
+let fitKeysQueued = false;
+function fitKeyTexts() {
+  if (fitKeysQueued) return;
+  fitKeysQueued = true;
+  requestAnimationFrame(() => {
+    fitKeysQueued = false;
+    for (const b of $('keys').children) fitKeyText(b);
+  });
+}
+// Refit whenever the grid changes size (pop → live, keyboard up/down, rotation).
+if (window.ResizeObserver) new ResizeObserver(() => fitKeyTexts()).observe($('keys'));
+function setKeyText(b, text) {
+  b.textContent = '';
+  const span = document.createElement('span');
+  span.textContent = text;
+  b.appendChild(span);
+}
+
 function renderKeys() {
   const box = $('keys');
   box.textContent = '';
@@ -771,9 +801,8 @@ function renderKeys() {
   getKeys(page).forEach((k, i) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.textContent = k;
+    setKeyText(b, k);
     b.dataset.i = i;
-    if (k.length > 7) b.className = 'long';
     if (keyEdit && keyEdit.i === i) b.classList.add('editing');
     let timer = 0, fired = false, pid = null;
     const clear = () => { clearTimeout(timer); timer = 0; b.classList.remove('press'); };
@@ -800,6 +829,7 @@ function renderKeys() {
     b.addEventListener('click', () => { if (document.activeElement !== $('noteInput')) focusNote(); });
     box.appendChild(b);
   });
+  fitKeyTexts();
 }
 
 function beginKeyEdit(i) {
@@ -1067,7 +1097,7 @@ function initLive() {
   $('noteInput').addEventListener('input', () => {
     if (keyEdit) {
       const cell = $('keys').querySelector('button.editing');
-      if (cell) cell.textContent = $('noteInput').value;
+      if (cell) { setKeyText(cell, $('noteInput').value); fitKeyText(cell); }
       return;
     }
     if ($('noteInput').value.trim()) startNoteIfNeeded();
