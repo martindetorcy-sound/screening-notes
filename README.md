@@ -9,7 +9,7 @@ Web app (PWA) pour dicter des notes pendant un screening, avec un timecode par c
 **Manuel d’utilisation (FR / EN / ES) :** https://martindetorcy-sound.github.io/screening-notes/manuel/
 
 ## Pendant le screening
-1. Choisir la synchro : **auto sur le pop** (saisir le TC du pop) ou **manuelle** (saisir un TC visible à l'image, puis appuyer sur SYNC quand il s'affiche). Saisir le fps du projet, puis **REC**.
+1. Choisir la synchro : **auto sur le pop** (saisir le TC du pop) ou **manuelle** (saisir un TC visible à l'image, puis appuyer sur SYNC quand il s'affiche). Saisir le fps du projet, puis **START SCREENING** (en haut de l'écran).
 2. Le micro reste ouvert jusqu'au pop : l'app le détecte (bip 1 kHz), ou on touche l'écran au moment du pop.
 3. Ensuite l'écran est noir, le TC courant reste affiché (discret), avec **−/+** pour la luminosité. **Micro en haut à gauche** (maintenir pour parler), **stop en haut à droite** (maintenir 1,5 s).
    - Mode **Voix + texte** : champ de note + 16 raccourcis (4×4, personnalisables sur l'écran d'accueil : DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION + 6 libres) + clavier. La note prend le TC du premier caractère ou raccourci, et se valide avec Entrée (ou ✓).

@@ -64,8 +64,8 @@ input[type=range] { width: 100%; accent-color: #555; }
 .err { color: #e06b60; font-size: 14px; margin: 10px 0 0; min-height: 1em; }
 .rec-btn {
   display: flex; align-items: center; justify-content: center; gap: 12px;
-  width: 100%; margin: 22px 0 6px; padding: 18px; border-radius: 999px;
-  background: transparent; border: 2px solid var(--accent); color: var(--fg); font-size: 19px; font-weight: 600; letter-spacing: .12em;
+  width: 100%; margin: 0 0 6px; padding: 18px; border-radius: 999px;
+  background: transparent; border: 2px solid var(--accent); color: var(--fg); font-size: 19px; font-weight: 600; letter-spacing: .08em;
 }
 .rec-btn::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
 .btn { background: #151515; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
@@ -170,6 +170,10 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <div class="top"><h1>Screening Notes</h1><div class="langs" id="langSeg"><button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button></div></div>
     <p class="hint" style="margin:-8px 0 16px"><a id="manualLink" href="manuel/" data-i18n="manual" style="color:#e8776d">Manuel d’utilisation</a></p>
 
+    <button id="recBtn" class="rec-btn" type="button">START SCREENING</button>
+    <p id="recHint" class="hint"></p>
+    <p id="setupErr" class="err" role="alert" style="margin-bottom:18px"></p>
+
     <div class="row who">
       <label class="f" style="flex:2"><span data-i18n="user_name">Ton nom</span>
         <input id="userName" type="text" autocomplete="name" data-i18n-ph="user_name_ph" placeholder="ex. Martin">
@@ -233,9 +237,6 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       <input id="dim" type="range" min="0.12" max="0.8" step="0.02" value="0.32">
     </label>
 
-    <button id="recBtn" class="rec-btn" type="button">REC</button>
-    <p id="recHint" class="hint"></p>
-    <p id="setupErr" class="err" role="alert"></p>
 
     <h2 data-i18n="saved_screenings">Screenings enregistrés</h2>
     <p id="storageInfo" class="hint" style="margin:-4px 0 10px"></p>
