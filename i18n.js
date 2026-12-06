@@ -140,7 +140,7 @@ const S = {
     user_color: 'Colour of your markers in Pro Tools',
     markers_pt: 'Pro Tools markers',
     markers_help: 'How to create the markers in Pro Tools (Mac)',
-    manual: 'User guide (FR / ES)',
+    manual: 'User guide',
     author: 'Author',
     notes_mode: 'Note taking',
     notes_text: 'Voice + text',

@@ -33,7 +33,7 @@ div[lang] { display: none; } div[lang].on { display: block; }
 <body>
 <main>
 <a class="back" href="../">‹ Screening Notes</a>
-<div class="top"><h1 data-t="t">Manuel d’utilisation</h1><div class="langs"><button type="button" data-l="fr">FR</button><button type="button" data-l="es">ES</button></div></div>
+<div class="top"><h1 data-t="t">Manuel d’utilisation</h1><div class="langs"><button type="button" data-l="fr">FR</button><button type="button" data-l="en">EN</button><button type="button" data-l="es">ES</button></div></div>
 
 <!-- ===================== FRANÇAIS ===================== -->
 <div lang="fr">
@@ -92,6 +92,65 @@ div[lang] { display: none; } div[lang].on { display: block; }
 
 <h2>6. Mises à jour</h2>
 <p>L’app se met à jour toute seule depuis Internet. Pour avoir la dernière version : <b>ferme complètement l’app</b> (balaye-la dans le sélecteur d’apps) puis <b>rouvre-la</b>. Elle marche aussi hors ligne dans la salle.</p>
+</div>
+
+<!-- ===================== ENGLISH ===================== -->
+<div lang="en">
+<p class="lead">Dictate or type notes during a screening, each with its timecode, then bring them into Pro Tools.</p>
+
+<h2>1. Install the app</h2>
+<ul>
+  <li><b>iPhone:</b> open <a href="https://martindetorcy-sound.github.io/screening-notes/">martindetorcy-sound.github.io/screening-notes</a> in <b>Safari</b>, Share button → <b>Add to Home Screen</b>.</li>
+  <li><b>Android:</b> same address in <b>Chrome</b>, ⋮ menu → <b>Add to Home screen</b> (or Install app).</li>
+  <li>Launch it from the icon and allow the <b>microphone</b> the first time.</li>
+</ul>
+
+<h2>2. Your identity (once)</h2>
+<p>At the top of the home screen: <b>your name</b>, your 3-letter <b>code</b> (e.g. MAR) and your <b>colour</b>. They identify your notes in the CSV, the file names and the Pro Tools markers. Pick the interface language with FR / EN / ES.</p>
+
+<h2>3. Before the screening</h2>
+<ol>
+  <li><b>Title</b> (optional), e.g. “Film X, V3”.</li>
+  <li><b>Sync</b>:
+    <ul>
+      <li><b>Auto on the pop</b>: enter the <b>pop TC</b> (default 00:59:58:00). The app detects the 1 kHz beep; you can also tap the screen at the pop.</li>
+      <li><b>Manual on a TC</b>: enter a TC visible in the picture, then tap <b>SYNC</b> when it appears.</li>
+    </ul>
+  </li>
+  <li><b>Project fps</b>.</li>
+  <li><b>Note taking</b>: <b>Voice + text</b> (mic + note field + shortcuts) or <b>Voice only</b> (the whole screen is the mic).</li>
+  <li><b>Mic</b>: <i>Hold to talk</i> (recommended) or <i>Tap to open / close</i>.</li>
+  <li>Tap <b>REC</b> <u>before</u> the pop. The mic stays open until the pop (or SYNC), then closes.</li>
+</ol>
+
+<h2>4. During the screening</h2>
+<p>The screen turns black and dim; the running TC stays in the centre so you can check sync.</p>
+<table>
+  <tr><td>Mic</td><td><b>Top-left</b> button: hold it to talk. In Voice only, the whole screen is the mic.</td></tr>
+  <tr><td>Stop</td><td><b>Top-right</b> button: hold for <b>1.5 s</b> (the ring fills up). A simple tap does nothing.</td></tr>
+  <tr><td>Brightness</td><td><b>− / +</b> under the TC.</td></tr>
+  <tr><td>Text note</td><td>Type in the field or tap a shortcut. The note takes the TC of the <b>first character or shortcut</b>. Confirm with <b>Return</b> or ✓.</td></tr>
+  <tr><td>Shortcuts</td><td>4×4 grid, <b>2 pages</b> (buttons <b>1</b> / <b>2</b> under the grid). Page 1: DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Page 2: positive expressions.</td></tr>
+  <tr><td>Edit a cell</td><td>Hold the cell for <b>2 s</b>: it turns grey, type the new text in the field, then Return. (Also possible beforehand, in “Text note shortcuts” on the home screen.)</td></tr>
+  <tr><td>Re-sync</td><td><b>Long-press the TC</b> (≈ 1 s): enter the TC of the next pop (reel change, false pop), then “Wait for the pop”.</td></tr>
+</table>
+<p class="note">On iPhone, keep the screen on and the app in front: locking the phone or switching apps stops the recording.</p>
+
+<h2>5. Afterwards: export</h2>
+<p>Open the screening from the <b>Saved screenings</b> list.</p>
+<table>
+  <tr><td>Transcribe</td><td>Turns voice notes into text, on the phone (Whisper, model downloaded once) or via OpenAI with your own key (Transcription settings). You can correct the text afterwards.</td></tr>
+  <tr><td>CSV</td><td>One row per note: No., author, TC, type (voice / text), comment. Opens in Excel, Numbers, Sheets.</td></tr>
+  <tr><td>Pro Tools WAV</td><td>A single BWF WAV for the whole screening, with its start TC: import, then <b>Spot → Original Time Stamp</b>.</td></tr>
+  <tr><td>One WAV per note (ZIP)</td><td>Each voice note in its own WAV with its own TC, plus the pop and the CSV. Import all the clips, then Spot → Original Time Stamp.</td></tr>
+  <tr><td>Pro Tools markers</td><td><code>…_markers.txt</code> file to create one marker per note with the Mac app <a href="../mac/">Screening Markers</a>.</td></tr>
+  <tr><td>Share WAV + CSV</td><td>Sends both at once (AirDrop, mail…).</td></tr>
+  <tr><td>Adjust sync</td><td><b>−1 / +1 fr</b> shifts every TC if the sync was off.</td></tr>
+</table>
+<p class="note">Recordings stay on the phone. Export after each screening, then delete it (bin icon in the list) to free up space.</p>
+
+<h2>6. Updates</h2>
+<p>The app updates itself from the Internet. To get the latest version: <b>fully close the app</b> (swipe it away in the app switcher) and <b>open it again</b>. It also works offline in the theatre.</p>
 </div>
 
 <!-- ===================== ESPAÑOL ===================== -->
@@ -154,7 +213,7 @@ div[lang] { display: none; } div[lang].on { display: block; }
 </div>
 </main>
 <script>
-const T = { fr: 'Manuel d’utilisation', es: 'Manual de uso' };
+const T = { fr: 'Manuel d’utilisation', en: 'User guide', es: 'Manual de uso' };
 function set(l) {
   if (!T[l]) l = 'fr';
   document.documentElement.lang = l;
@@ -167,7 +226,8 @@ function set(l) {
 for (const b of document.querySelectorAll('[data-l]')) b.onclick = () => set(b.dataset.l);
 let l = new URLSearchParams(location.search).get('lang');
 try { l = l || localStorage.getItem('sn.manual_lang') || localStorage.getItem('sn.lang'); } catch (_) {}
-set(l || ((navigator.language || '').startsWith('es') ? 'es' : 'fr'));
+const nl = (navigator.language || '').slice(0, 2);
+set(l || (T[nl] ? nl : 'en'));
 </script>
 </body>
 </html>

@@ -6,7 +6,7 @@ Web app (PWA) pour dicter des notes pendant un screening, avec un timecode par c
 
 **Ouvrir :** https://martindetorcy-sound.github.io/screening-notes/ dans Safari (iPhone) ou Chrome (Android), puis « Ajouter à l'écran d'accueil ».
 
-**Manuel d’utilisation (FR / ES) :** https://martindetorcy-sound.github.io/screening-notes/manuel/
+**Manuel d’utilisation (FR / EN / ES) :** https://martindetorcy-sound.github.io/screening-notes/manuel/
 
 ## Pendant le screening
 1. Choisir la synchro : **auto sur le pop** (saisir le TC du pop) ou **manuelle** (saisir un TC visible à l'image, puis appuyer sur SYNC quand il s'affiche). Saisir le fps du projet, puis **REC**.
