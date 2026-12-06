@@ -97,7 +97,7 @@ function initSettings() {
     b.onclick = () => { lsSet('notes', b.dataset.notes); renderMode(); };
   }
   renderKeyEditor();
-  $('keyReset').onclick = () => { lsSet('keys', JSON.stringify(DEFAULT_KEYS)); renderKeyEditor(); };
+  $('keyReset').onclick = () => { setKeys(0, DEFAULT_KEYS); setKeys(1, Array(16).fill('')); renderKeyEditor(); };
   for (const b of $('modeSeg').querySelectorAll('button')) {
     b.onclick = () => { lsSet('mode', b.dataset.mode); renderMode(); };
   }
@@ -106,6 +106,7 @@ function applyLang() {
   setLang(ls('lang', guessLang()));
   for (const b of $('langSeg').querySelectorAll('button')) b.classList.toggle('sel', b.dataset.lang === getLang());
   applyStatic();
+  if ($('keyEdit').childElementCount) renderKeyEditor();
   renderSync();
   renderSessions();
   if (cur) renderSession();
@@ -164,27 +165,36 @@ function initUser() {
 }
 
 const DEFAULT_KEYS = ['DX', 'FX', 'BG', 'MX', 'FLY', 'CLIC', 'NOISE', '+', '-', 'TRANSITION', '', '', '', '', '', ''];
-function getKeys() {
+// Two pages of 16 shortcuts: page 0 stored under 'keys' (as before), page 1 under 'keys2'.
+const KEY_STORE = ['keys', 'keys2'];
+function getKeys(page = keyPage()) {
   try {
-    const k = JSON.parse(ls('keys', 'null'));
+    const k = JSON.parse(ls(KEY_STORE[page], 'null'));
     if (Array.isArray(k) && k.length === 16) return k.map((x) => String(x || ''));
   } catch (_) { /* default */ }
-  return DEFAULT_KEYS.slice();
+  return page === 0 ? DEFAULT_KEYS.slice() : Array(16).fill('');
 }
+function setKeys(page, arr) { lsSet(KEY_STORE[page], JSON.stringify(arr)); }
+function keyPage() { return ls('keyPage', '0') === '1' ? 1 : 0; }
 function renderKeyEditor() {
   const box = $('keyEdit');
   box.textContent = '';
-  const keys = getKeys();
-  keys.forEach((k, i) => {
-    const inp = document.createElement('input');
-    inp.type = 'text';
-    inp.maxLength = 20;
-    inp.value = k;
-    inp.autocapitalize = 'characters';
-    inp.setAttribute('aria-label', String(i + 1));
-    inp.onchange = () => { const all = getKeys(); all[i] = inp.value.trim(); lsSet('keys', JSON.stringify(all)); };
-    box.appendChild(inp);
-  });
+  for (const page of [0, 1]) {
+    const h = document.createElement('div');
+    h.className = 'keypage-title';
+    h.textContent = t('preset_page', { n: page + 1 });
+    box.appendChild(h);
+    getKeys(page).forEach((k, i) => {
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.maxLength = 20;
+      inp.value = k;
+      inp.autocapitalize = 'characters';
+      inp.setAttribute('aria-label', (page + 1) + '.' + (i + 1));
+      inp.onchange = () => { const all = getKeys(page); all[i] = inp.value.trim(); setKeys(page, all); };
+      box.appendChild(inp);
+    });
+  }
 }
 
 function renderMode() {
@@ -752,7 +762,9 @@ let keyEdit = null;
 function renderKeys() {
   const box = $('keys');
   box.textContent = '';
-  getKeys().forEach((k, i) => {
+  const page = keyPage();
+  for (const b of $('keyPages').querySelectorAll('button')) b.classList.toggle('sel', +b.dataset.page === page);
+  getKeys(page).forEach((k, i) => {
     const b = document.createElement('button');
     b.type = 'button';
     b.textContent = k;
@@ -792,15 +804,16 @@ function beginKeyEdit(i) {
   const inp = $('noteInput');
   keyEdit = {
     i,
+    page: keyPage(),
     value: inp.value,
     noteStart: rec.noteStart,
     tc: $('noteTC').textContent,
     active: $('noteForm').classList.contains('active'),
   };
-  inp.value = getKeys()[i];
+  inp.value = getKeys(keyPage())[i];
   inp.maxLength = 20;
   inp.placeholder = t('preset_ph');
-  $('noteTC').textContent = t('preset_n', { n: i + 1 });
+  $('noteTC').textContent = t('preset_n', { n: (keyPage() ? '2.' : '') + (i + 1) });
   $('noteForm').classList.add('editing');
   renderKeys();
   buzz(30);
@@ -812,9 +825,9 @@ function endKeyEdit(saveIt) {
   if (!keyEdit) return;
   const inp = $('noteInput');
   if (saveIt) {
-    const all = getKeys();
+    const all = getKeys(keyEdit.page);
     all[keyEdit.i] = inp.value.trim().slice(0, 20);
-    lsSet('keys', JSON.stringify(all));
+    setKeys(keyEdit.page, all);
     try { renderKeyEditor(); } catch (_) { /* ignore */ }
     buzz(15);
   }
@@ -1036,6 +1049,16 @@ function initLive() {
 
   for (const [id, d] of [['dimDown', -0.06], ['dimUp', 0.06]]) {
     $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); changeDim(d); });
+  }
+  for (const b of $('keyPages').querySelectorAll('button')) {
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); // keeps the keyboard up
+      if (keyEdit) endKeyEdit(false);
+      lsSet('keyPage', b.dataset.page);
+      renderKeys();
+      buzz(10);
+    });
+    b.addEventListener('click', () => { if (document.activeElement !== $('noteInput')) focusNote(); });
   }
   $('noteInput').addEventListener('input', () => {
     if (keyEdit) {
