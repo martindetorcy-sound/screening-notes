@@ -676,6 +676,7 @@ function save() {
 
 async function stopRecording() {
   if (!rec || rec.stopping) return;
+  if (keyEdit) endKeyEdit(true);
   if (rec.phase === 'live' && $('noteInput').value.trim()) commitNote();
   try { $('noteInput').blur(); } catch (_) { /* ignore */ }
   rec.stopping = true;
@@ -743,17 +744,90 @@ if (window.visualViewport) {
   window.visualViewport.addEventListener('scroll', fitViewport);
 }
 
+// Tap a cell = insert its word. Hold it 2 s = edit it right here: the cell turns
+// grey and the note field edits the preset until Enter / ✓ (tap a cell to cancel).
+const KEY_HOLD_MS = 2000;
+let keyEdit = null;
+
 function renderKeys() {
   const box = $('keys');
   box.textContent = '';
-  for (const k of getKeys()) {
+  getKeys().forEach((k, i) => {
     const b = document.createElement('button');
     b.type = 'button';
-    if (!k) { b.className = 'free'; b.disabled = true; b.tabIndex = -1; } else { b.textContent = k; if (k.length > 7) b.className = 'long'; }
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); if (k) insertKey(k); });
-    b.addEventListener('click', () => { if (k && document.activeElement !== $('noteInput')) focusNote(); });
+    b.textContent = k;
+    b.dataset.i = i;
+    if (k.length > 7) b.className = 'long';
+    if (keyEdit && keyEdit.i === i) b.classList.add('editing');
+    let timer = 0, fired = false, pid = null;
+    const clear = () => { clearTimeout(timer); timer = 0; b.classList.remove('press'); };
+    b.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); // keeps the keyboard up
+      if (pid !== null) return;
+      pid = e.pointerId; fired = false;
+      try { b.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+      if (!keyEdit) b.classList.add('press');
+      timer = setTimeout(() => { timer = 0; fired = true; beginKeyEdit(i); }, KEY_HOLD_MS);
+    });
+    b.addEventListener('pointerup', (e) => {
+      if (e.pointerId !== pid) return;
+      pid = null;
+      const short = !fired;
+      clear();
+      if (short) {
+        if (keyEdit) endKeyEdit(false);
+        else if (k) insertKey(k);
+      }
+      if (document.activeElement !== $('noteInput')) focusNote();
+    });
+    b.addEventListener('pointercancel', (e) => { if (e.pointerId === pid) { pid = null; clear(); } });
+    b.addEventListener('click', () => { if (document.activeElement !== $('noteInput')) focusNote(); });
     box.appendChild(b);
+  });
+}
+
+function beginKeyEdit(i) {
+  if (!rec || rec.phase !== 'live') return;
+  if (keyEdit) endKeyEdit(false);
+  const inp = $('noteInput');
+  keyEdit = {
+    i,
+    value: inp.value,
+    noteStart: rec.noteStart,
+    tc: $('noteTC').textContent,
+    active: $('noteForm').classList.contains('active'),
+  };
+  inp.value = getKeys()[i];
+  inp.maxLength = 20;
+  inp.placeholder = t('preset_ph');
+  $('noteTC').textContent = t('preset_n', { n: i + 1 });
+  $('noteForm').classList.add('editing');
+  renderKeys();
+  buzz(30);
+  focusNote();
+  try { inp.setSelectionRange(0, inp.value.length); } catch (_) { /* ignore */ }
+}
+
+function endKeyEdit(saveIt) {
+  if (!keyEdit) return;
+  const inp = $('noteInput');
+  if (saveIt) {
+    const all = getKeys();
+    all[keyEdit.i] = inp.value.trim().slice(0, 20);
+    lsSet('keys', JSON.stringify(all));
+    try { renderKeyEditor(); } catch (_) { /* ignore */ }
+    buzz(15);
   }
+  const st = keyEdit;
+  keyEdit = null;
+  inp.removeAttribute('maxlength');
+  inp.placeholder = t('note_ph');
+  inp.value = st.value;
+  if (rec) rec.noteStart = st.noteStart;
+  $('noteTC').textContent = st.tc;
+  $('noteForm').classList.remove('editing');
+  $('noteForm').classList.toggle('active', st.active);
+  renderKeys();
 }
 
 function enterLive() {
@@ -877,6 +951,7 @@ function focusNote() {
 }
 
 function resetNote() {
+  if (keyEdit) { keyEdit = null; $('noteForm').classList.remove('editing'); $('noteInput').removeAttribute('maxlength'); $('noteInput').placeholder = t('note_ph'); }
   if (rec) rec.noteStart = null;
   $('noteInput').value = '';
   $('noteTC').textContent = '';
@@ -904,6 +979,7 @@ function insertKey(k) {
 }
 
 function commitNote() {
+  if (keyEdit) { endKeyEdit(true); return; }
   if (!rec) return;
   const text = $('noteInput').value.trim();
   if (!text || rec.noteStart == null) { resetNote(); return; }
@@ -962,6 +1038,11 @@ function initLive() {
     $(id).addEventListener('pointerdown', (e) => { e.preventDefault(); changeDim(d); });
   }
   $('noteInput').addEventListener('input', () => {
+    if (keyEdit) {
+      const cell = $('keys').querySelector('button.editing');
+      if (cell) cell.textContent = $('noteInput').value;
+      return;
+    }
     if ($('noteInput').value.trim()) startNoteIfNeeded();
     else resetNote();
   });
