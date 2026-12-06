@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Screening Notes · Manuel</title>
+<meta name="color-scheme" content="dark">
+<link rel="icon" href="../icons/icon-192.png">
+<style>
+:root { --bg: #0b0b0b; --fg: #d6d6d6; --muted: #8a8a8a; --line: #242424; --field: #141414; --accent: #d23b2f; color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-text-size-adjust: 100%; }
+main { max-width: 720px; margin: 0 auto; padding: max(24px, env(safe-area-inset-top)) 16px 56px; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { font-size: 24px; margin: 0; }
+.langs { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; flex: none; }
+.langs button { background: none; border: 0; color: var(--muted); padding: 6px 12px; font: 600 13px/1 inherit; letter-spacing: .04em; cursor: pointer; }
+.langs button.sel { background: #1b1b1b; color: var(--fg); }
+.lead { color: var(--muted); margin: 8px 0 22px; }
+h2 { font-size: 14px; text-transform: uppercase; letter-spacing: .08em; color: #e8776d; margin: 34px 0 10px; }
+ol, ul { padding-left: 22px; } li { margin: 7px 0; }
+a { color: #e8776d; }
+b { color: #eee; font-weight: 600; }
+code { font: 13.5px ui-monospace, SFMono-Regular, Menlo, monospace; background: var(--field); border: 1px solid var(--line); border-radius: 5px; padding: 0 4px; }
+.note { border-left: 3px solid var(--accent); padding: 4px 0 4px 12px; color: var(--muted); }
+table { border-collapse: collapse; width: 100%; font-size: 15px; }
+td { border-top: 1px solid var(--line); padding: 9px 6px; vertical-align: top; }
+td:first-child { width: 32%; font-weight: 600; color: #eee; padding-right: 12px; }
+.back { display: inline-block; margin-bottom: 16px; color: var(--muted); text-decoration: none; }
+div[lang] { display: none; } div[lang].on { display: block; }
+</style>
+</head>
+<body>
+<main>
+<a class="back" href="../">‹ Screening Notes</a>
+<div class="top"><h1 data-t="t">Manuel d’utilisation</h1><div class="langs"><button type="button" data-l="fr">FR</button><button type="button" data-l="es">ES</button></div></div>
+
+<!-- ===================== FRANÇAIS ===================== -->
+<div lang="fr">
+<p class="lead">Dicter ou taper des notes pendant un screening, chacune avec son timecode, puis les récupérer dans Pro Tools.</p>
+
+<h2>1. Installer l’app</h2>
+<ul>
+  <li><b>iPhone :</b> ouvre <a href="https://martindetorcy-sound.github.io/screening-notes/">martindetorcy-sound.github.io/screening-notes</a> dans <b>Safari</b>, bouton Partager → <b>Sur l’écran d’accueil</b>.</li>
+  <li><b>Android :</b> même adresse dans <b>Chrome</b>, menu ⋮ → <b>Ajouter à l’écran d’accueil</b> (ou Installer l’app).</li>
+  <li>Lance-la depuis l’icône, et autorise le <b>micro</b> la première fois.</li>
+</ul>
+
+<h2>2. Ton identité (une fois)</h2>
+<p>En haut de l’écran d’accueil : <b>ton nom</b>, ton <b>code</b> de 3 lettres (ex. MAR) et ta <b>couleur</b>. Ils servent à reconnaître tes notes dans le CSV, les noms de fichiers et les markers Pro Tools. La langue de l’interface se choisit avec FR / EN / ES.</p>
+
+<h2>3. Avant le screening</h2>
+<ol>
+  <li><b>Titre</b> (facultatif), ex. « Film X, V3 ».</li>
+  <li><b>Synchro</b> :
+    <ul>
+      <li><b>Auto sur le pop</b> : saisis le <b>TC du pop</b> (par défaut 00:59:58:00). L’app détecte le bip 1 kHz ; tu peux aussi toucher l’écran au moment du pop.</li>
+      <li><b>Manuelle sur un TC</b> : saisis un TC visible à l’image, puis touche <b>SYNC</b> au moment où il s’affiche.</li>
+    </ul>
+  </li>
+  <li><b>Fps du projet</b>.</li>
+  <li><b>Prise de notes</b> : <b>Voix + texte</b> (micro + champ de note + raccourcis) ou <b>Voix seule</b> (tout l’écran sert de micro).</li>
+  <li><b>Micro</b> : <i>Maintenir pour parler</i> (conseillé) ou <i>Toucher pour ouvrir / fermer</i>.</li>
+  <li>Touche <b>REC</b> <u>avant</u> le pop. Le micro reste ouvert jusqu’au pop (ou au SYNC), puis se ferme.</li>
+</ol>
+
+<h2>4. Pendant le screening</h2>
+<p>L’écran devient noir et sombre, le TC courant reste affiché au centre pour vérifier la synchro.</p>
+<table>
+  <tr><td>Micro</td><td>Bouton <b>en haut à gauche</b> : maintiens-le pour parler. En Voix seule, tout l’écran fait micro.</td></tr>
+  <tr><td>Stop</td><td>Bouton <b>en haut à droite</b> : maintiens <b>1,5 s</b> (le cercle se remplit). Un simple toucher ne fait rien.</td></tr>
+  <tr><td>Luminosité</td><td><b>− / +</b> sous le TC.</td></tr>
+  <tr><td>Note texte</td><td>Tape dans le champ ou touche un raccourci. La note prend le TC du <b>premier caractère ou raccourci</b>. Valide avec <b>Entrée</b> ou ✓.</td></tr>
+  <tr><td>Raccourcis</td><td>Tableau de 4×4 cases, <b>2 pages</b> (boutons <b>1</b> / <b>2</b> sous le tableau). Page 1 : DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Page 2 : expressions positives.</td></tr>
+  <tr><td>Modifier une case</td><td>Maintiens la case <b>2 s</b> : elle devient grise, tape le nouveau texte dans le champ, puis Entrée. (Aussi possible avant, dans « Raccourcis des notes texte » sur l’écran d’accueil.)</td></tr>
+  <tr><td>Re-sync</td><td><b>Appui long sur le TC</b> (≈ 1 s) : saisis le TC du prochain pop (changement de bobine, faux pop) puis « Attendre le pop ».</td></tr>
+</table>
+<p class="note">Sur iPhone, garde l’écran allumé et l’app au premier plan : verrouiller ou changer d’app coupe l’enregistrement.</p>
+
+<h2>5. Après : exporter</h2>
+<p>Ouvre le screening dans la liste <b>Screenings enregistrés</b>.</p>
+<table>
+  <tr><td>Transcrire</td><td>Transforme les notes vocales en texte, sur le téléphone (Whisper, modèle téléchargé une fois) ou via OpenAI avec ta clé (Réglages de transcription). Tu peux corriger le texte ensuite.</td></tr>
+  <tr><td>CSV</td><td>Une ligne par note : N°, auteur, TC, type (voix / texte), commentaire. S’ouvre dans Excel, Numbers, Sheets.</td></tr>
+  <tr><td>WAV Pro Tools</td><td>Un seul WAV BWF pour tout le screening, avec son TC de départ : importer puis <b>Spot → Original Time Stamp</b>.</td></tr>
+  <tr><td>Un WAV par commentaire (ZIP)</td><td>Chaque prise de parole dans son WAV avec son propre TC, plus le pop et le CSV. Importer tous les clips puis Spot → Original Time Stamp.</td></tr>
+  <tr><td>Markers Pro Tools</td><td>Fichier <code>…_markers.txt</code> pour créer un marker par note avec l’app Mac <a href="../mac/">Screening Markers</a>.</td></tr>
+  <tr><td>Partager WAV + CSV</td><td>Envoie les deux d’un coup (AirDrop, mail…).</td></tr>
+  <tr><td>Ajuster la synchro</td><td><b>−1 / +1 im</b> décale tous les TC si la synchro était décalée.</td></tr>
+</table>
+<p class="note">Les enregistrements restent dans le téléphone. Exporte après chaque screening, puis supprime-le (icône poubelle dans la liste) pour libérer de la place.</p>
+
+<h2>6. Mises à jour</h2>
+<p>L’app se met à jour toute seule depuis Internet. Pour avoir la dernière version : <b>ferme complètement l’app</b> (balaye-la dans le sélecteur d’apps) puis <b>rouvre-la</b>. Elle marche aussi hors ligne dans la salle.</p>
+</div>
+
+<!-- ===================== ESPAÑOL ===================== -->
+<div lang="es">
+<p class="lead">Dictar o escribir notas durante un screening, cada una con su timecode, y luego recuperarlas en Pro Tools.</p>
+
+<h2>1. Instalar la app</h2>
+<ul>
+  <li><b>iPhone:</b> abre <a href="https://martindetorcy-sound.github.io/screening-notes/">martindetorcy-sound.github.io/screening-notes</a> en <b>Safari</b>, botón Compartir → <b>Añadir a pantalla de inicio</b>.</li>
+  <li><b>Android:</b> la misma dirección en <b>Chrome</b>, menú ⋮ → <b>Añadir a pantalla de inicio</b> (o Instalar app).</li>
+  <li>Ábrela desde el icono y permite el <b>micrófono</b> la primera vez.</li>
+</ul>
+
+<h2>2. Tu identidad (una vez)</h2>
+<p>Arriba en la pantalla de inicio: <b>tu nombre</b>, tu <b>código</b> de 3 letras (ej. MAR) y tu <b>color</b>. Sirven para reconocer tus notas en el CSV, los nombres de archivo y los marcadores de Pro Tools. El idioma de la interfaz se elige con FR / EN / ES.</p>
+
+<h2>3. Antes del screening</h2>
+<ol>
+  <li><b>Título</b> (opcional), ej. «Película X, V3».</li>
+  <li><b>Sincronización</b>:
+    <ul>
+      <li><b>Auto con el pop</b>: escribe el <b>TC del pop</b> (por defecto 00:59:58:00). La app detecta el bip de 1 kHz; también puedes tocar la pantalla en el momento del pop.</li>
+      <li><b>Manual con un TC</b>: escribe un TC visible en la imagen y toca <b>SYNC</b> cuando aparezca.</li>
+    </ul>
+  </li>
+  <li><b>Fps del proyecto</b>.</li>
+  <li><b>Toma de notas</b>: <b>Voz + texto</b> (micro + campo de nota + atajos) o <b>Solo voz</b> (toda la pantalla es el micro).</li>
+  <li><b>Micro</b>: <i>Mantener para hablar</i> (recomendado) o <i>Tocar para abrir / cerrar</i>.</li>
+  <li>Pulsa <b>REC</b> <u>antes</u> del pop. El micro queda abierto hasta el pop (o el SYNC) y luego se cierra.</li>
+</ol>
+
+<h2>4. Durante el screening</h2>
+<p>La pantalla se pone negra y oscura; el TC actual queda en el centro para comprobar la sincronización.</p>
+<table>
+  <tr><td>Micro</td><td>Botón <b>arriba a la izquierda</b>: mantenlo pulsado para hablar. En Solo voz, toda la pantalla es el micro.</td></tr>
+  <tr><td>Stop</td><td>Botón <b>arriba a la derecha</b>: mantén <b>1,5 s</b> (el círculo se llena). Un toque simple no hace nada.</td></tr>
+  <tr><td>Brillo</td><td><b>− / +</b> debajo del TC.</td></tr>
+  <tr><td>Nota de texto</td><td>Escribe en el campo o toca un atajo. La nota toma el TC del <b>primer carácter o atajo</b>. Valida con <b>Intro</b> o ✓.</td></tr>
+  <tr><td>Atajos</td><td>Tabla de 4×4, <b>2 páginas</b> (botones <b>1</b> / <b>2</b> debajo). Página 1: DX, FX, BG, MX, FLY, CLIC, NOISE, +, -, TRANSITION… Página 2: expresiones positivas.</td></tr>
+  <tr><td>Cambiar un atajo</td><td>Mantén la casilla <b>2 s</b>: se pone gris, escribe el nuevo texto en el campo y pulsa Intro. (También antes, en los atajos de la pantalla de inicio.)</td></tr>
+  <tr><td>Re-sync</td><td><b>Pulsación larga en el TC</b> (≈ 1 s): escribe el TC del próximo pop (cambio de rollo, pop falso) y luego «Esperar el pop».</td></tr>
+</table>
+<p class="note">En iPhone, deja la pantalla encendida y la app delante: bloquear o cambiar de app corta la grabación.</p>
+
+<h2>5. Después: exportar</h2>
+<p>Abre el screening en la lista de <b>screenings grabados</b>.</p>
+<table>
+  <tr><td>Transcribir</td><td>Pasa las notas de voz a texto, en el teléfono (Whisper, modelo descargado una vez) o con OpenAI y tu clave (ajustes de transcripción). Puedes corregir el texto después.</td></tr>
+  <tr><td>CSV</td><td>Una línea por nota: N°, autor, TC, tipo (voz / texto), comentario. Se abre en Excel, Numbers, Sheets.</td></tr>
+  <tr><td>WAV Pro Tools</td><td>Un solo WAV BWF para todo el screening, con su TC de inicio: importar y luego <b>Spot → Original Time Stamp</b>.</td></tr>
+  <tr><td>Un WAV por comentario (ZIP)</td><td>Cada toma de voz en su WAV con su propio TC, más el pop y el CSV. Importar todos los clips y luego Spot → Original Time Stamp.</td></tr>
+  <tr><td>Marcadores Pro Tools</td><td>Archivo <code>…_markers.txt</code> para crear un marcador por nota con la app de Mac <a href="../mac/">Screening Markers</a>.</td></tr>
+  <tr><td>Compartir WAV + CSV</td><td>Envía los dos a la vez (AirDrop, mail…).</td></tr>
+  <tr><td>Ajustar la sincro</td><td><b>−1 / +1 fot.</b> desplaza todos los TC si la sincronización estaba desfasada.</td></tr>
+</table>
+<p class="note">Las grabaciones se quedan en el teléfono. Exporta después de cada screening y luego bórralo (icono de papelera en la lista) para liberar espacio.</p>
+
+<h2>6. Actualizaciones</h2>
+<p>La app se actualiza sola desde Internet. Para tener la última versión: <b>cierra la app del todo</b> (deslízala en el selector de apps) y <b>vuelve a abrirla</b>. También funciona sin conexión en la sala.</p>
+</div>
+</main>
+<script>
+const T = { fr: 'Manuel d’utilisation', es: 'Manual de uso' };
+function set(l) {
+  if (!T[l]) l = 'fr';
+  document.documentElement.lang = l;
+  for (const d of document.querySelectorAll('div[lang]')) d.classList.toggle('on', d.lang === l);
+  for (const b of document.querySelectorAll('[data-l]')) b.classList.toggle('sel', b.dataset.l === l);
+  document.querySelector('[data-t]').textContent = T[l];
+  document.title = 'Screening Notes · ' + T[l];
+  try { localStorage.setItem('sn.manual_lang', l); } catch (_) {}
+}
+for (const b of document.querySelectorAll('[data-l]')) b.onclick = () => set(b.dataset.l);
+let l = new URLSearchParams(location.search).get('lang');
+try { l = l || localStorage.getItem('sn.manual_lang') || localStorage.getItem('sn.lang'); } catch (_) {}
+set(l || ((navigator.language || '').startsWith('es') ? 'es' : 'fr'));
+</script>
+</body>
+</html>
