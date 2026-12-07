@@ -125,37 +125,20 @@ function normalizeTCField(input) {
 
 /* ---------------- Who is taking notes (one identity per phone) ---------------- */
 
-// Approximate look of Pro Tools' marker colour slots 1–16 (the exact shades depend on Pro Tools' palette).
-const PT_COLORS = ['#c8463c', '#d9822b', '#d9b62b', '#9bbf3a', '#3fa34d', '#36a58f', '#3a9fc8', '#3d6fd1',
-  '#6a55d6', '#9a4fd0', '#c64fb5', '#d1577e', '#8a6a4f', '#7d8a95', '#b9b9b9', '#5f6b4e'];
 function autoTag(name) { return ascii(name).replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase(); }
-function hashColor(name) { let h = 0; for (const c of name || '') h = (h * 31 + c.charCodeAt(0)) >>> 0; return (h % 16) + 1; }
 function getUser() {
   const name = ls('userName', '').trim();
   const tag = (ls('userTag', '') || autoTag(name)).toUpperCase().slice(0, 5);
-  const color = Math.min(16, Math.max(1, +ls('userColor', '0') || hashColor(name)));
-  return { name, tag, color };
+  return { name, tag };
 }
 function renderUser() {
   const u = getUser();
   $('userName').value = u.name;
   $('userTag').value = ls('userTag', '');
   $('userTag').placeholder = autoTag(u.name) || 'ABC';
-  const box = $('colorPick');
-  box.textContent = '';
-  PT_COLORS.forEach((c, i) => {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.style.background = c;
-    b.textContent = String(i + 1);
-    b.setAttribute('aria-label', String(i + 1));
-    b.classList.toggle('sel', u.color === i + 1);
-    b.onclick = () => { lsSet('userColor', String(i + 1)); renderUser(); };
-    box.appendChild(b);
-  });
 }
 function initUser() {
-  $('userName').addEventListener('input', () => { lsSet('userName', $('userName').value); $('userTag').placeholder = autoTag($('userName').value) || 'ABC'; if (!ls('userColor', '')) renderUser(); });
+  $('userName').addEventListener('input', () => { lsSet('userName', $('userName').value); $('userTag').placeholder = autoTag($('userName').value) || 'ABC'; });
   $('userTag').addEventListener('input', () => lsSet('userTag', $('userTag').value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5)));
   $('userTag').addEventListener('blur', () => renderUser());
   renderUser();
@@ -799,7 +782,7 @@ function buildCSVText(s) {
   const u = s.user || {};
   const rows = [t('csv_head')];
   sortedSegs(s).forEach((seg, i) => {
-    rows.push([i + 1, segTC(s, seg), ascii(u.tag), ascii(u.name), u.color || '', s.rate, ascii(segText(seg)), ascii(s.title), seg.done ? 'X' : '']);
+    rows.push([i + 1, segTC(s, seg), ascii(u.tag), ascii(u.name), s.rate, ascii(segText(seg)), ascii(s.title), seg.done ? 'X' : '']);
   });
   return rows.map((r) => r.map((c) => csvCell(c, sep)).join(sep)).join('\r\n') + '\r\n';
 }

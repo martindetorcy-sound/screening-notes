@@ -15,14 +15,14 @@ Web app (PWA) pour taper des notes pendant un screening, avec un timecode par no
 Le TC suit l'horloge du téléphone : il reste juste si l'écran se verrouille, et un screening interrompu peut être repris en rouvrant l'app.
 
 ## Après
-- **Partager le CSV** (WhatsApp, mail, AirDrop…) : une ligne par note. Colonnes : No, TC, Code, Auteur, Couleur, Fps, Note, Titre, Corrige (X si la note est cochée comme corrigée) (séparateur `;` en FR/ES, `,` en EN, toujours dans cet ordre).
+- **Partager le CSV** (WhatsApp, mail, AirDrop…) : une ligne par note. Colonnes : No, TC, Code, Auteur, Fps, Note, Titre, Corrige (X si la note est cochée comme corrigée) (séparateur `;` en FR/ES, `,` en EN, toujours dans cet ordre).
 - **Partager le texte** : la liste « TC  note » en message.
 - Les exports sont en ASCII simple (sans accents ni guillemets typographiques) pour Pro Tools, DaVinci et Excel.
 - **Ajuster la synchro** : décaler tous les TC d'une ou plusieurs images.
 
 ## Rassembler les CSV et créer les markers
 - Page **Screening Markers** (`markers/`, https://martindetorcy-sound.github.io/screening-notes/markers/) : on y dépose les CSV de chaque personne. Elle affiche toutes les notes par TC et exporte un CSV de toutes les notes, et un EDL de markers pour DaVinci Resolve (Timeline → Import → Timeline Markers from EDL).
-- App Mac **Screening Markers** (`mac/`, https://martindetorcy-sound.github.io/screening-notes/mac/) : on dépose les CSV dessus (ceux de chacun, ou le CSV de toutes les notes) avec la session Pro Tools ouverte ; elle crée un marker par note avec le code et la couleur de la personne, via le Pro Tools Scripting SDK d'Avid (PTSL, Pro Tools 2023.3+). Aucune installation à part : JavaScript for Automation + curl, déjà présents sur macOS.
+- App Mac **Screening Markers** (`mac/`, https://martindetorcy-sound.github.io/screening-notes/mac/) : on dépose les CSV dessus (ceux de chacun, ou le CSV de toutes les notes) avec la session Pro Tools ouverte ; elle crée un marker par note (sans couleur) qui commence par le code de la personne, via le Pro Tools Scripting SDK d'Avid (PTSL, Pro Tools 2023.3+). Aucune installation à part : JavaScript for Automation + curl, déjà présents sur macOS.
 
 ## Technique
 Fichiers statiques, sans build. `app.js` (interface, notes, exports), `tc.js` (timecode), `clean.js` (texte en ASCII pour les exports), `i18n.js` (textes), `sw.js` (hors ligne).

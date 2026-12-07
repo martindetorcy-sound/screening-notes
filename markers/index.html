@@ -35,7 +35,6 @@ table { border-collapse: collapse; width: 100%; font-size: 14px; }
 td, th { border-top: 1px solid var(--line); padding: 7px 6px; text-align: left; vertical-align: top; }
 th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
 td.tc { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chip { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 .muted { color: var(--muted); }
 a { color: #e8776d; }
 .empty { color: var(--muted); font-size: 14px; }
@@ -72,7 +71,7 @@ const TXT = {
     drop: '<b>Dépose les fichiers CSV ici</b> ou clique pour les choisir (plusieurs à la fois).',
     export: 'Exporter', csv: 'CSV de toutes les notes', csv_sub: 'Pour Pro Tools : à déposer sur l’app Screening Markers (Mac).',
     edl: 'Markers DaVinci Resolve (.edl)', edl_sub: 'Timeline → Import → Timeline Markers from EDL.',
-    pt_help: 'Pro Tools : installe une fois l’app <a href="../mac/">Screening Markers</a> sur le Mac, ouvre la session, puis dépose ce CSV (ou directement les CSV de chacun) sur l’app. Chaque marker porte le code et la couleur de la personne.',
+    pt_help: 'Pro Tools : installe une fois l’app <a href="../mac/">Screening Markers</a> sur le Mac, ouvre la session, puis dépose ce CSV (ou directement les CSV de chacun) sur l’app. Chaque marker commence par le code de la personne.',
     none: 'Aucun fichier pour l’instant.', notes: 'Notes ({n})', who: 'Qui', note: 'Note',
     bad: 'n’est pas un CSV de Screening Notes', fps: 'Attention : les fichiers n’ont pas tous le même fps ({list}). Vérifie avant d’importer.', dup: '{n} notes en double ignorées (même fichier ajouté deux fois ?).', remove: 'Retirer',
   },
@@ -81,7 +80,7 @@ const TXT = {
     drop: '<b>Drop the CSV files here</b> or click to choose them (several at once).',
     export: 'Export', csv: 'CSV of all the notes', csv_sub: 'For Pro Tools: drop it on the Screening Markers app (Mac).',
     edl: 'DaVinci Resolve markers (.edl)', edl_sub: 'Timeline → Import → Timeline Markers from EDL.',
-    pt_help: 'Pro Tools: install the <a href="../mac/">Screening Markers</a> app once on the Mac, open the session, then drop this CSV (or each person’s CSVs directly) on the app. Each marker carries the person’s code and colour.',
+    pt_help: 'Pro Tools: install the <a href="../mac/">Screening Markers</a> app once on the Mac, open the session, then drop this CSV (or each person’s CSVs directly) on the app. Each marker starts with the person’s code.',
     none: 'No files yet.', notes: 'Notes ({n})', who: 'Who', note: 'Note',
     bad: 'is not a Screening Notes CSV', fps: 'Warning: the files do not all have the same fps ({list}). Check before importing.', dup: '{n} duplicate notes skipped (same file added twice?).', remove: 'Remove',
   },
@@ -90,7 +89,7 @@ const TXT = {
     drop: '<b>Suelta aquí los archivos CSV</b> o haz clic para elegirlos (varios a la vez).',
     export: 'Exportar', csv: 'CSV de todas las notas', csv_sub: 'Para Pro Tools: suéltalo sobre la app Screening Markers (Mac).',
     edl: 'Marcadores DaVinci Resolve (.edl)', edl_sub: 'Timeline → Import → Timeline Markers from EDL.',
-    pt_help: 'Pro Tools: instala una vez la app <a href="../mac/">Screening Markers</a> en el Mac, abre la sesión y suelta este CSV (o directamente los CSV de cada uno) sobre la app. Cada marcador lleva el código y el color de la persona.',
+    pt_help: 'Pro Tools: instala una vez la app <a href="../mac/">Screening Markers</a> en el Mac, abre la sesión y suelta este CSV (o directamente los CSV de cada uno) sobre la app. Cada marcador empieza por el código de la persona.',
     none: 'Ningún archivo por ahora.', notes: 'Notas ({n})', who: 'Quién', note: 'Nota',
     bad: 'no es un CSV de Screening Notes', fps: 'Atención: los archivos no tienen todos los mismos fps ({list}). Compruébalo antes de importar.', dup: '{n} notas duplicadas ignoradas (¿mismo archivo añadido dos veces?).', remove: 'Quitar',
   },
@@ -98,10 +97,6 @@ const TXT = {
 let lang = (localStorage.getItem('sn.lang') || navigator.language || 'fr').slice(0, 2);
 if (!TXT[lang]) lang = 'en';
 const tr = (k, v) => { let s = TXT[lang][k] ?? TXT.fr[k] ?? k; if (v) s = s.replace(/\{(\w+)\}/g, (_, x) => v[x] ?? ''); return s; };
-
-const PT_COLORS = ['#c8463c', '#d9822b', '#d9b62b', '#9bbf3a', '#3fa34d', '#36a58f', '#3a9fc8', '#3d6fd1', '#6a55d6', '#9a4fd0', '#c64fb5', '#d1577e', '#8a6a4f', '#7d8a95', '#b9b9b9', '#5f6b4e'];
-// Closest DaVinci Resolve marker colour for each Pro Tools colour slot.
-const RESOLVE = ['Red', 'Sand', 'Yellow', 'Lemon', 'Green', 'Mint', 'Cyan', 'Blue', 'Lavender', 'Purple', 'Fuchsia', 'Pink', 'Cocoa', 'Sky', 'Cream', 'Green'];
 
 let files = []; // { name, notes: [...] }
 
@@ -125,7 +120,8 @@ function parseCSV(text) {
 
 const isTC = (x) => /^\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d$/.test((x || '').trim());
 
-// Current format: No, TC, Code, Author, Colour, Fps, Note, Title.
+// Current format: No, TC, Code, Author, Fps, Note, Title, Fixed
+// (6 Dec 2026 version: a Colour column after Author).
 // Earlier format: No, Author, TC, TC end, Type, Duration, Comment, Position.
 function readFile(name, text) {
   const rows = parseCSV(text);
@@ -133,14 +129,15 @@ function readFile(name, text) {
   const head = rows[0].map((x) => x.trim().toLowerCase());
   const body = isTC(rows[0][1]) || isTC(rows[0][2]) ? rows : rows.slice(1);
   const old = head[1] && !isTC(rows[0][1]) && head[2] === 'tc';
+  const c = /^(couleur|color|colour)$/.test(head[4] || '') ? 1 : 0;
   const notes = [];
   for (const r of body) {
     if (old) {
       if (!isTC(r[2])) continue;
-      notes.push({ tc: r[2].trim(), tag: ascii(r[1]).toUpperCase(), name: ascii(r[1]), color: 0, fps: '', text: ascii(r[6]), title: '' });
+      notes.push({ tc: r[2].trim(), tag: ascii(r[1]).toUpperCase(), name: ascii(r[1]), fps: '', text: ascii(r[6]), title: '' });
     } else {
       if (!isTC(r[1])) continue;
-      notes.push({ tc: r[1].trim(), tag: ascii(r[2]).toUpperCase(), name: ascii(r[3]), color: Math.min(16, Math.max(0, parseInt(r[4], 10) || 0)), fps: (r[5] || '').trim(), text: ascii(r[6]), title: ascii(r[7]), done: /^(x|ok|1|oui|yes|si|s\u00ed)$/i.test((r[8] || '').trim()) });
+      notes.push({ tc: r[1].trim(), tag: ascii(r[2]).toUpperCase(), name: ascii(r[3]), fps: (r[4 + c] || '').trim(), text: ascii(r[5 + c]), title: ascii(r[6 + c]), done: /^(x|ok|1|oui|yes|si|s\u00ed)$/i.test((r[7 + c] || '').trim()) });
     }
   }
   return notes.length ? { name, notes } : null;
@@ -162,11 +159,10 @@ function render() {
   files.forEach((f, i) => {
     const li = document.createElement('li');
     const n = f.notes[0];
-    const chip = document.createElement('span'); chip.className = 'chip'; chip.style.background = PT_COLORS[(n.color || 15) - 1];
     const label = document.createElement('span'); label.textContent = `${n.name || n.tag || '?'} · ${f.name}`;
     const cnt = document.createElement('span'); cnt.className = 'n'; cnt.textContent = f.notes.length;
     const rm = document.createElement('button'); rm.textContent = '×'; rm.title = tr('remove'); rm.onclick = () => { files.splice(i, 1); render(); };
-    li.append(chip, label, cnt, rm); ul.appendChild(li);
+    li.append(label, cnt, rm); ul.appendChild(li);
   });
   const { notes, dup } = merged();
   const rates = [...new Set(notes.map((n) => n.fps).filter(Boolean))];
@@ -183,7 +179,7 @@ function render() {
   for (const n of notes) {
     const tr_ = document.createElement('tr');
     const a = document.createElement('td'); a.className = 'tc'; a.textContent = n.tc;
-    const b = document.createElement('td'); const chip = document.createElement('span'); chip.className = 'chip'; chip.style.background = PT_COLORS[(n.color || 15) - 1]; b.append(chip, n.tag || n.name);
+    const b = document.createElement('td'); b.textContent = n.tag || n.name;
     const c = document.createElement('td'); c.textContent = n.text;
     if (n.done) { tr_.style.opacity = '.5'; c.style.textDecoration = 'line-through'; }
     tr_.append(a, b, c); tb.appendChild(tr_);
@@ -213,8 +209,8 @@ const titleOf = (notes) => fileSafe((notes.find((n) => n.title) || {}).title || 
 function exportCSV() {
   const { notes } = merged();
   const cell = (v) => { const x = String(v ?? ''); return /[;"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
-  const rows = [['No', 'TC', 'Code', 'Auteur', 'Couleur', 'Fps', 'Note', 'Titre', 'Corrige']];
-  notes.forEach((n, i) => rows.push([i + 1, n.tc, n.tag, n.name, n.color || '', n.fps, n.text, n.title, n.done ? 'X' : '']));
+  const rows = [['No', 'TC', 'Code', 'Auteur', 'Fps', 'Note', 'Titre', 'Corrige']];
+  notes.forEach((n, i) => rows.push([i + 1, n.tc, n.tag, n.name, n.fps, n.text, n.title, n.done ? 'X' : '']));
   save(rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n', `${titleOf(notes)}_toutes-les-notes_${stamp()}.csv`, 'text/csv');
 }
 
@@ -229,7 +225,7 @@ function exportEDL() {
     if (f === null) return;
     const a = formatTC(f, key), b = formatTC(f + 1, key);
     out.push(`${String(i + 1).padStart(3, '0')}  001      V     C        ${a} ${b} ${a} ${b}  `);
-    out.push(` |C:ResolveColor${RESOLVE[(n.color || 8) - 1]} |M:${((n.tag ? n.tag + ' ' : '') + n.text).replace(/\|/g, '/')} |D:1`);
+    out.push(` |C:ResolveColorBlue |M:${((n.tag ? n.tag + ' ' : '') + n.text).replace(/\|/g, '/')} |D:1`);
     out.push('');
   });
   save(out.join('\r\n'), `${titleOf(notes)}_markers_${stamp()}.edl`, 'text/plain');

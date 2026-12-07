@@ -10,7 +10,7 @@
 //   • From Terminal: osascript -l JavaScript pt-markers.js notes1.csv [notes2.csv …]
 //
 // Several people's notes can go into the same session: each marker starts with the person's
-// code (e.g. "MAR") and uses their colour.
+// code (e.g. "MAR"). Markers are created without colour.
 
 'use strict';
 
@@ -225,8 +225,8 @@ function parseCSV(text) {
 function isTC(x) { return /^\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d$/.test(String(x || '').replace(/^\s+|\s+$/g, '')); }
 function trim(x) { return String(x || '').replace(/^\s+|\s+$/g, ''); }
 
-// Returns { notes: [{ tc, tag, name, color, fps, text, type }] }, or null if the file is not ours.
-//  • CSV (current app):  No, TC, Code, Author, Colour, Fps, Note, Title
+// Returns { notes: [{ tc, tag, name, fps, text, type }] }, or null if the file is not ours.
+//  • CSV (current app):  No, TC, Code, Author, Fps, Note, Title, Fixed (6 Dec 2026: Colour after Author)
 //  • CSV (earlier app):  No, Author, TC, TC end, Type, Duration, Comment, Position
 //  • "_markers.txt" (earlier app): #meta lines, then TC <tab> TYPE <tab> TEXT
 function parseInput(text) {
@@ -240,21 +240,22 @@ function parseInput(text) {
       var p = line.split('\t');
       if (line.charAt(0) === '#') { meta[p[0].slice(1)] = p.slice(1).join('\t'); return; }
       if (!isTC(p[0])) return;
-      notes.push({ tc: p[0], tag: trim(meta.tag), name: trim(meta.user), color: parseInt(meta.color, 10) || 0, fps: meta.fps || '', text: trim(p.slice(2).join(' ')), type: p[1] || 'text' });
+      notes.push({ tc: p[0], tag: trim(meta.tag), name: trim(meta.user), fps: meta.fps || '', text: trim(p.slice(2).join(' ')), type: p[1] || 'text' });
     });
     return notes.length ? { notes: notes, lang: meta.lang } : null;
   }
   var rows = parseCSV(text);
   if (!rows.length) return null;
   var old = !isTC(rows[0][1]) && trim(rows[0][2]).toLowerCase() === 'tc';
+  var c = /^(couleur|color|colour)$/i.test(trim(rows[0][4])) ? 1 : 0;
   for (var i = 0; i < rows.length; i++) {
     var r = rows[i];
     if (old) {
       if (!isTC(r[2])) continue;
-      notes.push({ tc: trim(r[2]), tag: trim(r[1]).toUpperCase(), name: trim(r[1]), color: 0, fps: '', text: trim(r[6]), type: 'text' });
+      notes.push({ tc: trim(r[2]), tag: trim(r[1]).toUpperCase(), name: trim(r[1]), fps: '', text: trim(r[6]), type: 'text' });
     } else {
       if (!isTC(r[1])) continue;
-      notes.push({ tc: trim(r[1]), tag: trim(r[2]).toUpperCase(), name: trim(r[3]), color: parseInt(r[4], 10) || 0, fps: trim(r[5]), text: trim(r[6]), type: 'text' });
+      notes.push({ tc: trim(r[1]), tag: trim(r[2]).toUpperCase(), name: trim(r[3]), fps: trim(r[4 + c]), text: trim(r[5 + c]), type: 'text' });
     }
   }
   return notes.length ? { notes: notes } : null;
@@ -334,7 +335,6 @@ function createMarkers(files, ui) {
   try {
     parsed.forEach(function (p) {
       p.notes.forEach(function (note, k) {
-        var color = note.color;
         var m = markerFor(note, k + 1);
         var tc = convertTC(note.tc.replace(/[;.]/g, ':'), APP_RATES[note.fps], sessionRate);
         var body = {
@@ -343,15 +343,10 @@ function createMarkers(files, ui) {
           general_properties: { zoom_settings: false, pre_post_roll_times: false, track_visibility: false, track_heights: false, group_enables: false, window_configuration: false },
           comments: m.comments,
         };
-        if (color >= 1) body.color_index = color;
         try {
           grpc(CMD.CreateMemoryLocation, sid, body);
           ok++;
         } catch (e) {
-          if (body.color_index) {
-            delete body.color_index; // colour not accepted by this Pro Tools: still create the marker
-            try { grpc(CMD.CreateMemoryLocation, sid, body); ok++; return; } catch (e2) { e = e2; }
-          }
           failed.push(note.tc + ' ' + m.name + ' — ' + e.message);
         }
       });

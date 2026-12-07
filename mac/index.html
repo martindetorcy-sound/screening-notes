@@ -26,7 +26,7 @@ td:first-child { white-space: nowrap; color: var(--muted); }
 <body>
 <main>
   <h1>Screening Markers</h1>
-  <p class="lead">Crée dans Pro Tools un marker par note prise avec Screening Notes, au bon TC, avec le code et la couleur de chaque personne, à partir des CSV de l’app.</p>
+  <p class="lead">Crée dans Pro Tools un marker par note prise avec Screening Notes, au bon TC, avec le code de chaque personne, à partir des CSV de l’app.</p>
 
   <h2>1. Installer (une fois par Mac)</h2>
   <p>Ouvre l’app <b>Terminal</b>, colle cette ligne et appuie sur Entrée :</p>
@@ -35,7 +35,7 @@ td:first-child { white-space: nowrap; color: var(--muted); }
 
   <h2>2. Sur le téléphone</h2>
   <ol>
-    <li>Sur l’écran d’accueil de l’app, renseigne <b>ton nom</b>, ton <b>code</b> (3 lettres, par ex. MAR) et ta <b>couleur</b>. Chaque personne de la salle fait pareil sur son téléphone.</li>
+    <li>Sur l’écran d’accueil de l’app, renseigne <b>ton nom</b> et ton <b>code</b> (3 lettres, par ex. MAR). Chaque personne de la salle fait pareil sur son téléphone.</li>
     <li>Après le screening, ouvre-le et touche <b>Partager le CSV</b>. Envoie-le sur le Mac (WhatsApp, mail, AirDrop…). Pour voir toutes les notes ensemble ou exporter vers DaVinci, utilise la page <a href="../markers/">Screening Markers</a>.</li>
   </ol>
 
@@ -50,7 +50,6 @@ td:first-child { white-space: nowrap; color: var(--muted); }
   <h2>Bon à savoir</h2>
   <table>
     <tr><td>Fps</td><td>Si le fps de la session diffère de celui choisi dans l’app, le script le signale et convertit les TC.</td></tr>
-    <tr><td>Couleur</td><td>Le numéro choisi dans l’app (1 à 16) est envoyé à Pro Tools. La teinte exacte dépend de la palette de Pro Tools. Si ta version refuse la couleur, les markers sont créés sans.</td></tr>
     <tr><td>Nom</td><td>Le nom du marker est coupé à 31 caractères ; le texte complet est dans le commentaire.</td></tr>
     <tr><td>Compteur</td><td>Le script passe le compteur principal en timecode le temps de créer les markers, puis le remet comme avant.</td></tr>
     <tr><td>Sans Terminal</td><td>Télécharge <a href="pt-markers.js" download>pt-markers.js</a>, ouvre-le dans <i>Éditeur de script</i>, choisis JavaScript, puis Fichier → Exporter… → Format : Application.</td></tr>
