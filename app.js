@@ -239,9 +239,16 @@ function save() {
 
 function syncNow() {
   if (!rec || rec.phase !== 'wait') return;
+  applySync(nowS(), rec.pending);
+}
+
+// The picture showed TC `frames` at time `at` (seconds, same clock as nowS).
+function applySync(at, frames) {
+  if (!rec) return;
   const s = rec.session;
-  s.syncs.push({ t: nowS(), frames: rec.pending });
+  s.syncs.push({ t: at, frames });
   s.syncs.sort((a, b) => a.t - b.t);
+  rec.pending = frames;
   rec.phase = 'live';
   rec.resyncing = false;
   buzz(30);
@@ -558,13 +565,13 @@ function commitNote() {
 
 function initLive() {
   for (const ev of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart']) {
-    $('live').addEventListener(ev, (e) => { if (e.target !== $('noteInput') && e.target !== $('resyncTC')) e.preventDefault(); });
+    $('live').addEventListener(ev, (e) => { if (e.target !== $('noteInput') && e.target !== $('resyncTC') && e.target !== $('camTC')) e.preventDefault(); });
   }
   $('live').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
 
   // Waiting for the sync: a tap anywhere is SYNC.
   $('zone').addEventListener('pointerdown', (e) => {
-    if (e.target === $('cancelWait')) return;
+    if (e.target.closest('button')) return;
     e.preventDefault();
     syncNow();
   });
@@ -618,6 +625,8 @@ function initLive() {
     try { $('resyncTC').focus(); } catch (_) { /* ignore */ }
   });
   $('resyncCancel').onclick = () => { $('resync').classList.remove('on'); focusNote(); };
+  $('resyncPhoto').onclick = () => { $('resync').classList.remove('on'); openCam(); };
+  $('photoBtn').addEventListener('click', () => openCam());
   $('resyncGo').onclick = () => {
     if (!rec) return;
     const s = rec.session;
@@ -919,6 +928,238 @@ async function offerResume() {
   if (open && confirm(t('resume_q', { name: open.title || 'Screening' }))) resumeScreening(open);
 }
 
+/* ---------------- Sync by photo ----------------
+   Take a photo of the screen while it shows the TC. The moment of the shot is the sync point;
+   the TC is read on the photo (Tesseract OCR, files in ocr/, kept offline) and can be corrected by hand.
+   Half a second of accuracy is enough for notes. */
+
+const OCR_CACHE = 'sn-ocr-1';
+const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch (_) { return false; } })();
+const OCR_FILES = ['ocr/tesseract.min.js', 'ocr/worker.min.js', SIMD ? 'ocr/tesseract-core-simd-lstm.wasm.js' : 'ocr/tesseract-core-lstm.wasm.js', 'ocr/eng.traineddata.gz'];
+
+// Downloads the reader once (about 7 MB) so it also works offline in the cinema.
+async function prefetchOCR() {
+  if (!('caches' in window) || !navigator.onLine) return;
+  try {
+    const c = await caches.open(OCR_CACHE);
+    for (const f of OCR_FILES) {
+      const url = new URL(f, location.href).href;
+      if (await c.match(url)) continue;
+      const r = await fetch(url);
+      if (r.ok) await c.put(url, r);
+    }
+  } catch (_) { /* next time */ }
+}
+
+let ocrReady = null;
+function getOCR() {
+  if (!ocrReady) {
+    ocrReady = (async () => {
+      if (!window.Tesseract) {
+        await new Promise((res, rej) => {
+          const sc = document.createElement('script');
+          sc.src = 'ocr/tesseract.min.js'; sc.onload = res; sc.onerror = () => rej(new Error('ocr'));
+          document.head.appendChild(sc);
+        });
+      }
+      const base = new URL('ocr/', location.href).href;
+      const w = await window.Tesseract.createWorker('eng', 1, {
+        workerPath: base + 'worker.min.js', corePath: base, langPath: base, workerBlobURL: false, cacheMethod: 'none', gzip: true,
+      });
+      await w.setParameters({ tessedit_char_whitelist: '0123456789:;.' });
+      return w;
+    })();
+    ocrReady.catch(() => { ocrReady = null; });
+  }
+  return ocrReady;
+}
+
+// Every plausible TC in the OCR text, as frames.
+function tcCandidates(text, rate) {
+  const out = [];
+  const nom = rateOf(rate).nominal;
+  for (const line of String(text).split(/\n/)) {
+    const d = line.replace(/\s+/g, '');
+    const re = /(\d\d)[:;.]?(\d\d)[:;.]?(\d\d)[:;.]?(\d\d)/g;
+    let m;
+    while ((m = re.exec(d))) {
+      const [h, mi, s, f] = m.slice(1).map(Number);
+      if (h < 24 && mi < 60 && s < 60 && f < nom) {
+        const fr = parseTC(`${m[1]}:${m[2]}:${m[3]}:${m[4]}`, rate);
+        if (fr !== null) out.push(fr);
+      }
+    }
+  }
+  return out;
+}
+
+// Grey, white text made black (burnt-in TCs are usually white on black), at most 1600 px wide.
+function ocrCanvas(src, sx, sy, sw, sh, invert) {
+  const k = Math.min(3, 1600 / sw);
+  const c = document.createElement('canvas');
+  c.width = Math.round(sw * k); c.height = Math.round(sh * k);
+  const g = c.getContext('2d');
+  g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  const img = g.getImageData(0, 0, c.width, c.height); const p = img.data;
+  for (let i = 0; i < p.length; i += 4) {
+    let y = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    if (invert) y = 255 - y;
+    p[i] = p[i + 1] = p[i + 2] = y;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+// `boxes`: parts of the picture to try in turn, [x, y, w, h] in pixels.
+async function readTC(src, boxes, rate, expect) {
+  const w = await getOCR();
+  for (const [i, [sx, sy, sw, sh]] of boxes.entries()) {
+    const tries = i ? [[true, '6'], [false, '6']] : [[true, '6'], [true, '3'], [false, '6'], [true, '11']];
+    for (const [inv, psm] of tries) {
+      await w.setParameters({ tessedit_pageseg_mode: psm });
+      const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, inv));
+      const all = tcCandidates(r.data.text, rate);
+      // Several numbers on the photo: the one closest to the expected TC.
+      if (all.length) return all.sort((a, b) => Math.abs(a - expect) - Math.abs(b - expect))[0];
+    }
+  }
+  return null;
+}
+
+// Whole photo, then where burnt-in TCs usually sit (top or bottom, centred), enlarged.
+function autoBoxes(W, H) {
+  return [[0, 0, W, H], ...[[0.2, 0, 0.6, 0.35], [0.2, 0.65, 0.6, 0.35], [0.3, 0, 0.4, 0.22], [0.3, 0.78, 0.4, 0.22]].map(([x, y, w, h]) => [x * W, y * H, w * W, h * H])];
+}
+
+const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false };
+
+function camMsg(key, vars) { $('camMsg').textContent = key ? t(key, vars) : ''; }
+
+function camExpected(at) {
+  const s = rec.session;
+  return s.syncs.length ? tcFramesAt(at, s.syncs, s.rate) : rec.pending;
+}
+
+async function openCam() {
+  if (!rec) return;
+  if (keyEdit) endKeyEdit(false);
+  if (rec.phase === 'live' && $('noteInput').value.trim()) commitNote();
+  try { $('noteInput').blur(); } catch (_) { /* ignore */ }
+  $('cam').classList.add('on');
+  getOCR().catch(() => {});
+  await startCamStream();
+}
+
+async function startCamStream() {
+  cam.shot = false; cam.zoom = false; cam.job++;
+  $('cam').classList.remove('shot');
+  $('camShot').style.transform = '';
+  $('camTC').value = '';
+  camMsg('cam_hint');
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('camFile').click(); return; }
+  try {
+    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    const v = $('camVideo');
+    v.srcObject = cam.stream;
+    await v.play().catch(() => {});
+  } catch (e) {
+    camMsg('cam_denied');
+  }
+}
+
+function stopCamStream() {
+  if (cam.stream) cam.stream.getTracks().forEach((tr) => tr.stop());
+  cam.stream = null;
+  $('camVideo').srcObject = null;
+}
+
+function closeCam() {
+  stopCamStream();
+  cam.job++;
+  $('cam').classList.remove('on', 'shot');
+  try { $('camTC').blur(); } catch (_) { /* ignore */ }
+  if (rec && rec.phase === 'live') focusNote();
+}
+
+function showShot(src, w, h, at, approx) {
+  const c = $('camShot');
+  c.width = w; c.height = h;
+  c.getContext('2d').drawImage(src, 0, 0, w, h);
+  cam.at = at; cam.shot = true; cam.zoom = false;
+  c.style.transform = '';
+  $('cam').classList.add('shot');
+  if (approx) warn(t('cam_approx'));
+  runOCR(autoBoxes(w, h));
+}
+
+async function runOCR(boxes) {
+  const job = ++cam.job;
+  const s = rec.session;
+  camMsg('cam_reading');
+  try {
+    const f = await readTC($('camShot'), boxes, s.rate, camExpected(cam.at));
+    if (job !== cam.job) return;
+    if (f === null) { camMsg('cam_unread'); return; }
+    $('camTC').value = formatTC(f, s.rate);
+    camMsg('cam_read');
+  } catch (_) {
+    if (job === cam.job) camMsg('cam_no_ocr');
+  }
+}
+
+function snap() {
+  const v = $('camVideo');
+  if (!cam.stream || !v.videoWidth) return;
+  const at = nowS();
+  buzz(20);
+  showShot(v, v.videoWidth, v.videoHeight, at, false);
+  stopCamStream();
+}
+
+function initCam() {
+  attachTCMask($('camTC'));
+  $('camSnap').addEventListener('click', snap);
+  $('camCancel').addEventListener('click', closeCam);
+  $('camCancel2').addEventListener('click', closeCam);
+  $('camRetake').addEventListener('click', () => startCamStream());
+  $('camOk').addEventListener('click', () => {
+    if (!rec || !cam.shot) return;
+    const f = parseTC(fullTC($('camTC').value), rec.session.rate);
+    if (f === null || !/\d/.test($('camTC').value)) { camMsg('cam_need_tc'); $('camTC').focus(); return; }
+    const at = cam.at;
+    closeCam();
+    applySync(at, f);
+  });
+  // Tap the TC on the photo: zoom in there and read that part again.
+  $('camShot').addEventListener('click', (e) => {
+    const c = $('camShot');
+    if (cam.zoom) { cam.zoom = false; c.style.transform = ''; return; }
+    const r = c.getBoundingClientRect();
+    const k = Math.min(r.width / c.width, r.height / c.height);
+    const ox = (r.width - c.width * k) / 2, oy = (r.height - c.height * k) / 2;
+    const x = (e.clientX - r.left - ox) / k, y = (e.clientY - r.top - oy) / k;
+    if (x < 0 || y < 0 || x > c.width || y > c.height) return;
+    cam.zoom = true;
+    c.style.transformOrigin = `${e.clientX - r.left}px ${e.clientY - r.top}px`;
+    c.style.transform = 'scale(3)';
+    const bw = c.width / 2.5, bh = c.height / 4;
+    const bx = Math.max(0, Math.min(c.width - bw, x - bw / 2)), by = Math.max(0, Math.min(c.height - bh, y - bh / 2));
+    runOCR([[bx, by, bw, bh]]);
+  });
+  // No live camera (old browser): the phone's own camera app. The file's date is the moment of the shot.
+  $('camFile').addEventListener('change', () => {
+    const f = $('camFile').files[0];
+    $('camFile').value = '';
+    if (!f) { closeCam(); return; }
+    const now = nowS();
+    const lm = f.lastModified / 1000;
+    const at = lm && lm <= now + 1 && now - lm < 600 ? lm : now;
+    const img = new Image();
+    img.onload = () => { showShot(img, img.naturalWidth, img.naturalHeight, at, true); URL.revokeObjectURL(img.src); };
+    img.src = URL.createObjectURL(f);
+  });
+}
+
 // Files left by the earlier version's audio exports.
 async function clearOldExports() {
   try {
@@ -934,6 +1175,8 @@ initUser();
 initLive();
 initSession();
 initBulk();
+initCam();
+setTimeout(prefetchOCR, 6000);
 $('recBtn').onclick = () => startScreening();
 renderSessions();
 offerResume();
@@ -942,4 +1185,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, readTC, autoBoxes, getOCR, applySync };

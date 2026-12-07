@@ -121,8 +121,26 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #noteForm.editing #noteTC { color: #ddd; }
 #liveHint { position: absolute; left: 24px; right: 24px; top: calc(8% + 170px); text-align: center; color: #888; opacity: var(--dim); font-size: 15px; line-height: 1.5; pointer-events: none; }
 #syncBtn { position: absolute; left: 50%; top: 8%; transform: translateX(-50%); width: 150px; height: 150px; border-radius: 50%; border: 2px solid #555; color: #aaa; font-size: 22px; font-weight: 600; letter-spacing: .14em; display: flex; align-items: center; justify-content: center; opacity: calc(var(--dim) + .15); pointer-events: none; }
-#cancelWait { display: none; position: absolute; left: 50%; bottom: max(24px, env(safe-area-inset-bottom)); transform: translateX(-50%); opacity: var(--dim); z-index: 3; }
+#waitBtns { position: absolute; left: 0; right: 0; bottom: max(24px, env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 3; opacity: var(--dim); }
+#cancelWait { display: none; }
 #live.resyncing #cancelWait { display: block; }
+#resyncPhoto { width: 100%; margin-top: 14px; }
+#cam { position: absolute; inset: 0; z-index: 6; background: #000; display: none; flex-direction: column; padding: max(10px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)); gap: 10px; }
+#cam.on { display: flex; }
+#camView { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 10px; background: #111; opacity: calc(var(--dim) + .25); }
+#camVideo, #camShot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#camShot { display: none; transition: transform .2s; }
+#cam.shot #camShot { display: block; }
+#cam.shot #camVideo { display: none; }
+#camMsg { flex: none; min-height: 18px; text-align: center; color: #999; font-size: 14px; line-height: 1.35; opacity: calc(var(--dim) + .2); }
+.camrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.camrow > * { flex: 1; }
+#camShoot { opacity: calc(var(--dim) + .2); }
+#cam.shot #camShoot { display: none; }
+#camSnap { flex: none; width: 74px; height: 74px; border-radius: 50%; border: 4px solid #aaa; background: #ddd; box-shadow: inset 0 0 0 4px #000; }
+#camCheck { display: none; flex-direction: column; gap: 10px; opacity: calc(var(--dim) + .2); }
+#cam.shot #camCheck { display: flex; }
+#camTC { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: .06em; text-align: center; }
 #resync { position: absolute; inset: 0; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 5; }
 #resync.on { display: flex; }
 #resync .box { width: 100%; max-width: 360px; opacity: .75; }
@@ -229,7 +247,10 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <div id="zone">
       <div id="syncBtn">SYNC</div>
       <div id="liveHint"></div>
-      <button id="cancelWait" class="btn" type="button" data-i18n="resync_cancel_wait">Annuler la resynchro</button>
+      <div id="waitBtns">
+        <button id="photoBtn" class="btn" type="button" data-i18n="photo_sync">📷 Synchro par photo</button>
+        <button id="cancelWait" class="btn" type="button" data-i18n="resync_cancel_wait">Annuler la resynchro</button>
+      </div>
     </div>
     <div id="notes">
       <form id="noteForm" autocomplete="off">
@@ -251,7 +272,26 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
         <button id="resyncCancel" class="btn" type="button" data-i18n="cancel">Annuler</button>
         <button id="resyncGo" class="btn primary" type="button" data-i18n="resync_go">Préparer la synchro</button>
       </div>
+      <button id="resyncPhoto" class="btn" type="button" data-i18n="photo_sync">📷 Synchro par photo</button>
     </div>
+  </div>
+  <div id="cam">
+    <div id="camView"><video id="camVideo" playsinline muted autoplay></video><canvas id="camShot"></canvas></div>
+    <div id="camMsg"></div>
+    <div id="camShoot" class="camrow">
+      <button id="camCancel" class="btn" type="button" data-i18n="cancel">Annuler</button>
+      <button id="camSnap" type="button" aria-label="Photo"></button>
+      <span></span>
+    </div>
+    <div id="camCheck">
+      <input id="camTC" type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS:II">
+      <div class="camrow">
+        <button id="camCancel2" class="btn" type="button" data-i18n="cancel">Annuler</button>
+        <button id="camRetake" class="btn" type="button" data-i18n="cam_retake">Reprendre</button>
+        <button id="camOk" class="btn primary" type="button">SYNC</button>
+      </div>
+    </div>
+    <input id="camFile" type="file" accept="image/*" capture="environment" hidden>
   </div>
   <video id="keepAwake" playsinline muted loop src="keepawake.mp4" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
 </section>
