@@ -650,11 +650,53 @@ async function deleteSession(s) {
 
 function notesLabel(n) { return n === 1 ? t('note_one') : t('notes_short', { n }); }
 
+// Screenings ticked in the list, for sharing or deleting several at once.
+const picked = new Set();
+let listed = [];
+function renderBulk() {
+  for (const id of [...picked]) if (!listed.some((s) => s.id === id)) picked.delete(id);
+  const n = picked.size;
+  $('bulk').hidden = listed.length === 0;
+  $('selAll').checked = n > 0 && n === listed.length;
+  $('selAll').indeterminate = n > 0 && n < listed.length;
+  $('bulkShare').disabled = $('bulkDelete').disabled = n === 0;
+  $('bulkShare').textContent = t('bulk_share', { n });
+  $('bulkDelete').textContent = t('bulk_delete', { n });
+}
+function initBulk() {
+  $('selAll').onchange = () => {
+    picked.clear();
+    if ($('selAll').checked) for (const s of listed) picked.add(s.id);
+    for (const c of $('sessions').querySelectorAll('.pick')) c.checked = picked.has(c.dataset.id);
+    renderBulk();
+  };
+  $('bulkShare').onclick = async () => {
+    $('bulkErr').textContent = '';
+    const chosen = listed.filter((s) => picked.has(s.id));
+    const names = new Set();
+    const files = chosen.map((s) => {
+      let name = baseName(s) + '.csv';
+      for (let k = 2; names.has(name); k++) name = baseName(s) + '_' + k + '.csv';
+      names.add(name);
+      return { blob: buildCSV(s), name };
+    });
+    try { await shareFiles(files); } catch (e) { $('bulkErr').textContent = t('err_export', { msg: e.message || e }); }
+  };
+  $('bulkDelete').onclick = async () => {
+    const chosen = listed.filter((s) => picked.has(s.id));
+    if (!chosen.length || !confirm(t('confirm_delete_n', { n: chosen.length }))) return;
+    for (const s of chosen) { await deleteSession(s); picked.delete(s.id); }
+    renderSessions();
+  };
+}
+
 async function renderSessions() {
   const list = $('sessions');
   const sessions = (await all('sessions')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   list.textContent = '';
   const shown = sessions.filter((s) => !(rec && rec.session.id === s.id));
+  listed = shown;
+  renderBulk();
   if (shown.length === 0) {
     const li = document.createElement('li');
     li.className = 'empty';
@@ -666,6 +708,13 @@ async function renderSessions() {
   for (const s of shown) {
     const li = document.createElement('li');
     li.className = 'sess-row';
+    const pick = document.createElement('input');
+    pick.type = 'checkbox';
+    pick.className = 'pick';
+    pick.dataset.id = s.id;
+    pick.checked = picked.has(s.id);
+    pick.setAttribute('aria-label', s.title || 'Screening');
+    pick.onchange = () => { if (pick.checked) picked.add(s.id); else picked.delete(s.id); renderBulk(); };
     const b = document.createElement('button');
     b.className = 'sess';
     const name = document.createElement('span');
@@ -685,7 +734,7 @@ async function renderSessions() {
       await deleteSession(s);
       renderSessions();
     };
-    li.append(b, trash);
+    li.append(pick, b, trash);
     list.appendChild(li);
   }
 }
@@ -810,14 +859,15 @@ function download(blob, name) {
 }
 
 // The phone's share sheet (WhatsApp, mail, AirDrop…), or a download on a computer.
-async function shareFile(blob, name) {
+async function shareFile(blob, name) { return shareFiles([{ blob, name }]); }
+async function shareFiles(list) {
   if (isMobile() && navigator.canShare) {
-    const file = new File([blob], name, { type: blob.type });
-    if (navigator.canShare({ files: [file] })) {
-      try { await navigator.share({ files: [file], title: name }); return; } catch (e) { if (e.name === 'AbortError') return; }
+    const files = list.map(({ blob, name }) => new File([blob], name, { type: blob.type }));
+    if (navigator.canShare({ files })) {
+      try { await navigator.share(files.length === 1 ? { files, title: files[0].name } : { files }); return; } catch (e) { if (e.name === 'AbortError') return; }
     }
   }
-  download(blob, name);
+  list.forEach(({ blob, name }, i) => setTimeout(() => download(blob, name), i * 300));
 }
 
 async function shareText(s) {
@@ -881,6 +931,7 @@ initSettings();
 initUser();
 initLive();
 initSession();
+initBulk();
 $('recBtn').onclick = () => startScreening();
 renderSessions();
 offerResume();

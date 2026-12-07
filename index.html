@@ -76,6 +76,7 @@ input[type=range] { width: 100%; accent-color: #555; }
 .sess small { color: var(--muted); text-align: right; }
 .sess-row { display: flex; align-items: center; gap: 4px; }
 .sess-row .sess { flex: 1; min-width: 0; }
+.sess-row .pick { flex: none; width: 22px; height: 22px; margin: 0 6px 0 2px; accent-color: var(--accent); }
 .trash { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; border-radius: 10px; }
 .trash:active { color: #c55; background: #150808; }
 .empty { color: var(--muted); font-size: 14px; }
@@ -199,7 +200,15 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <p class="hint" data-i18n="keyboard_hint"></p>
 
     <h2 data-i18n="saved_screenings">Screenings enregistrés</h2>
+    <div id="bulk" hidden>
+      <label class="check" style="margin:0 0 8px"><input id="selAll" type="checkbox"> <span data-i18n="select_all">Tout cocher</span></label>
+      <div class="btns" style="margin-bottom:10px">
+        <button id="bulkShare" class="btn primary" type="button" disabled></button>
+        <button id="bulkDelete" class="btn danger" type="button" disabled></button>
+      </div>
+    </div>
     <ul id="sessions" class="list"></ul>
+    <p id="bulkErr" class="err" role="alert"></p>
   </div>
 </section>
 
