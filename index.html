@@ -144,6 +144,11 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 .comment:last-child { border-bottom: 1px solid var(--line); }
 .comment .h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
 .comment .tcv { font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: .03em; }
+.comment .h { cursor: pointer; }
+.comment .fixed { width: 22px; height: 22px; margin: 0; accent-color: var(--ok); flex: none; }
+.comment .fixlabel { font-size: 12px; color: var(--ok); }
+.comment.done .tcv { color: var(--muted); text-decoration: line-through; }
+.comment.done textarea { color: var(--muted); text-decoration: line-through; }
 .comment textarea { min-height: 44px; resize: vertical; padding: 9px 10px; font-size: 15px; }
 #back { background: none; border: 0; color: var(--muted); padding: 0; margin-bottom: 14px; }
 .danger { color: #c55; }

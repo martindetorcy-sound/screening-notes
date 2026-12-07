@@ -719,7 +719,8 @@ function renderSession() {
   $('sMeta').textContent = `${d.toLocaleDateString(locale())} · ${rateOf(s.rate).label} fps · ${syncNote}` + (s.recovered ? ' · ' + t('meta_recovered') : '') + (s.user && s.user.name ? ` · ${s.user.name} (${s.user.tag})` : '');
   const off = s.offsetFrames || 0;
   $('offVal').textContent = t((getLang() === 'fr' ? Math.abs(off) > 1 : Math.abs(off) !== 1) ? 'frames_n_pl' : 'frames_n', { n: (off > 0 ? '+' : '') + off });
-  $('cHead').textContent = t('notes_n', { n: s.segments.length });
+  const nDone = s.segments.filter((x) => x.done).length;
+  $('cHead').textContent = t('notes_n', { n: s.segments.length }) + (nDone ? ' · ' + (nDone === 1 ? t('done_one') : t('done_n', { n: nDone })) : '');
   const box = $('comments');
   box.textContent = '';
   if (s.segments.length === 0) {
@@ -730,13 +731,21 @@ function renderSession() {
   }
   for (const seg of sortedSegs(s)) {
     const row = document.createElement('div');
-    row.className = 'comment';
-    const h = document.createElement('div');
+    row.className = 'comment' + (seg.done ? ' done' : '');
+    const h = document.createElement('label');
     h.className = 'h';
+    const box2 = document.createElement('input');
+    box2.type = 'checkbox';
+    box2.className = 'fixed';
+    box2.checked = !!seg.done;
+    box2.onchange = async () => { seg.done = box2.checked; await put('sessions', s); renderSession(); };
     const tc = document.createElement('span');
     tc.className = 'tcv';
     tc.textContent = segTC(s, seg);
-    h.append(tc);
+    const lab = document.createElement('span');
+    lab.className = 'fixlabel';
+    lab.textContent = seg.done ? t('fixed') : '';
+    h.append(box2, tc, lab);
     const ta = document.createElement('textarea');
     ta.rows = 2;
     ta.value = seg.text || '';
@@ -768,7 +777,7 @@ function buildCSVText(s) {
   const u = s.user || {};
   const rows = [t('csv_head')];
   sortedSegs(s).forEach((seg, i) => {
-    rows.push([i + 1, segTC(s, seg), ascii(u.tag), ascii(u.name), u.color || '', s.rate, ascii(segText(seg)), ascii(s.title)]);
+    rows.push([i + 1, segTC(s, seg), ascii(u.tag), ascii(u.name), u.color || '', s.rate, ascii(segText(seg)), ascii(s.title), seg.done ? 'X' : '']);
   });
   return rows.map((r) => r.map((c) => csvCell(c, sep)).join(sep)).join('\r\n') + '\r\n';
 }
@@ -780,7 +789,7 @@ function buildText(s) {
   const who = u.name ? `${u.name}${u.tag ? ' (' + u.tag + ')' : ''}` : u.tag || '';
   const head = [s.title || 'Screening', who, rateOf(s.rate).label + ' fps', d.toLocaleDateString(locale())].filter(Boolean).join(' - ');
   const lines = [ascii(head), ''];
-  for (const seg of sortedSegs(s)) lines.push(`${segTC(s, seg)}  ${ascii(segText(seg))}`);
+  for (const seg of sortedSegs(s)) lines.push(`${seg.done ? '[x]' : '[ ]'} ${segTC(s, seg)}  ${ascii(segText(seg))}`);
   return lines.join('\n') + '\n';
 }
 

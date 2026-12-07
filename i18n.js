@@ -69,7 +69,10 @@ const S = {
     voice_note: '(note vocale)',
     old_audio: 'Audio enregistré (ancienne version)',
     err_export: 'Export impossible : {msg}',
-    csv_head: ['No', 'TC', 'Code', 'Auteur', 'Couleur', 'Fps', 'Note', 'Titre'],
+    csv_head: ['No', 'TC', 'Code', 'Auteur', 'Couleur', 'Fps', 'Note', 'Titre', 'Corrige'],
+    done_n: '{n} corrigées',
+    done_one: '1 corrigée',
+    fixed: 'corrigé',
   },
 
   en: {
@@ -139,7 +142,10 @@ const S = {
     voice_note: '(voice note)',
     old_audio: 'Recorded audio (earlier version)',
     err_export: 'Export failed: {msg}',
-    csv_head: ['No', 'TC', 'Code', 'Author', 'Color', 'Fps', 'Note', 'Title'],
+    csv_head: ['No', 'TC', 'Code', 'Author', 'Color', 'Fps', 'Note', 'Title', 'Fixed'],
+    done_n: '{n} fixed',
+    done_one: '1 fixed',
+    fixed: 'fixed',
   },
 
   es: {
@@ -209,7 +215,10 @@ const S = {
     voice_note: '(nota de voz)',
     old_audio: 'Audio grabado (versión anterior)',
     err_export: 'Exportación imposible: {msg}',
-    csv_head: ['No', 'TC', 'Codigo', 'Autor', 'Color', 'Fps', 'Nota', 'Titulo'],
+    csv_head: ['No', 'TC', 'Codigo', 'Autor', 'Color', 'Fps', 'Nota', 'Titulo', 'Corregido'],
+    done_n: '{n} corregidas',
+    done_one: '1 corregida',
+    fixed: 'corregido',
   },
 };
 
