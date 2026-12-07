@@ -824,14 +824,16 @@ function csvCell(v, sep) {
   return x.includes(sep) || x.includes('"') ? '"' + x.replace(/"/g, '""') + '"' : x;
 }
 
-// One row per note. Plain ASCII, no BOM; ";" in French/Spanish, "," in English (what Excel expects).
-// The columns stay in this order in every language: the markers page and the Mac app rely on it.
+// Plain ASCII, no BOM; ";" in French/Spanish, "," in English (what Excel expects).
+// Header once (Title, Fps, Code, Author), an empty line, then one row per note: TC, Note, Fixed.
+// The markers page and the Mac app find the columns by name, in any of the three languages.
 function buildCSVText(s) {
   const sep = getLang() === 'en' ? ',' : ';';
   const u = s.user || {};
-  const rows = [t('csv_head')];
-  sortedSegs(s).forEach((seg, i) => {
-    rows.push([i + 1, segTC(s, seg), ascii(u.tag), ascii(u.name), s.rate, ascii(segText(seg)), ascii(s.title), seg.done ? 'X' : '']);
+  const meta = t('csv_meta');
+  const rows = [[meta[0], ascii(s.title)], [meta[1], s.rate], [meta[2], ascii(u.tag)], [meta[3], ascii(u.name)], [], t('csv_cols')];
+  sortedSegs(s).forEach((seg) => {
+    rows.push([segTC(s, seg), ascii(segText(seg)), seg.done ? 'X' : '']);
   });
   return rows.map((r) => r.map((c) => csvCell(c, sep)).join(sep)).join('\r\n') + '\r\n';
 }

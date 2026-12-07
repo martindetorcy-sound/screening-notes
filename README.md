@@ -15,7 +15,7 @@ Web app (PWA) pour taper des notes pendant un screening, avec un timecode par no
 Le TC suit l'horloge du téléphone : il reste juste si l'écran se verrouille, et un screening interrompu peut être repris en rouvrant l'app.
 
 ## Après
-- **Partager le CSV** (WhatsApp, mail, AirDrop…) : une ligne par note. Colonnes : No, TC, Code, Auteur, Fps, Note, Titre, Corrige (X si la note est cochée comme corrigée) (séparateur `;` en FR/ES, `,` en EN, toujours dans cet ordre).
+- **Partager le CSV** (WhatsApp, mail, AirDrop…) : en tête une seule fois Titre, Fps, Code, Auteur (une ligne chacun), une ligne vide, puis une ligne par note avec les colonnes TC, Note, Corrige (X si la note est cochée comme corrigée). Séparateur `;` en FR/ES, `,` en EN. La page Markers et l’app Mac retrouvent les colonnes par leur nom et lisent aussi les CSV des versions précédentes.
 - **Partager le texte** : la liste « TC  note » en message.
 - Les exports sont en ASCII simple (sans accents ni guillemets typographiques) pour Pro Tools, DaVinci et Excel.
 - **Ajuster la synchro** : décaler tous les TC d'une ou plusieurs images.

@@ -208,7 +208,8 @@ function convertTC(tc, from, to) {
 
 // CSV with ";", "," or tab as separator, quotes allowed.
 function parseCSV(text) {
-  var first = text.split(/\r?\n/, 1)[0];
+  var lines = text.split(/\r?\n/), first = lines[0];
+  for (var k = 0; k < lines.length; k++) if (/(^|[;,\t"])\s*TC\s*($|[;,\t"])/i.test(lines[k])) { first = lines[k]; break; }
   var sep = [';', '\t', ','].sort(function (a, b) { return first.split(b).length - first.split(a).length; })[0];
   var rows = [], row = [], cell = '', inQ = false;
   for (var i = 0; i < text.length; i++) {
@@ -222,11 +223,22 @@ function parseCSV(text) {
   if (cell || row.length) { row.push(cell); rows.push(row); }
   return rows;
 }
+var FIELDS = {
+  tc: ['tc'], text: ['note', 'nota', 'commentaire', 'comment', 'comentario'], done: ['corrige', 'fixed', 'corregido'],
+  tag: ['code', 'codigo'], name: ['auteur', 'author', 'autor'], fps: ['fps'], title: ['titre', 'title', 'titulo']
+};
+function fieldOf(x) {
+  var k = ascii(x).toLowerCase();
+  for (var f in FIELDS) if (FIELDS[f].indexOf(k) >= 0) return f;
+  return null;
+}
 function isTC(x) { return /^\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d$/.test(String(x || '').replace(/^\s+|\s+$/g, '')); }
 function trim(x) { return String(x || '').replace(/^\s+|\s+$/g, ''); }
 
 // Returns { notes: [{ tc, tag, name, fps, text, type }] }, or null if the file is not ours.
-//  • CSV (current app):  No, TC, Code, Author, Fps, Note, Title, Fixed (6 Dec 2026: Colour after Author)
+// CSV columns are found by name (French, English or Spanish):
+//  • CSV (current app):  Title, Fps, Code, Author once at the top, then TC, Note, Fixed
+//  • CSV (7 Dec 2026):   No, TC, Code, Author, Fps, Note, Title, Fixed (6 Dec 2026: Colour after Author)
 //  • CSV (earlier app):  No, Author, TC, TC end, Type, Duration, Comment, Position
 //  • "_markers.txt" (earlier app): #meta lines, then TC <tab> TYPE <tab> TEXT
 function parseInput(text) {
@@ -246,17 +258,17 @@ function parseInput(text) {
   }
   var rows = parseCSV(text);
   if (!rows.length) return null;
-  var old = !isTC(rows[0][1]) && trim(rows[0][2]).toLowerCase() === 'tc';
-  var c = /^(couleur|color|colour)$/i.test(trim(rows[0][4])) ? 1 : 0;
-  for (var i = 0; i < rows.length; i++) {
+  var h = -1, col = {}, meta = {}, i, j, f;
+  for (i = 0; i < rows.length && h < 0; i++) for (j = 0; j < rows[i].length; j++) if (fieldOf(rows[i][j]) === 'tc') { h = i; break; }
+  if (h < 0) col = { tc: 1, tag: 2, name: 3, fps: 4, text: 5 };
+  else for (j = 0; j < rows[h].length; j++) { f = fieldOf(rows[h][j]); if (f && !(f in col)) col[f] = j; }
+  for (i = 0; i < h; i++) { f = fieldOf(rows[i][0]); if (f) meta[f] = trim(rows[i][1]); }
+  function get(r, k) { var v = col[k] !== undefined ? r[col[k]] : undefined; return trim(v !== undefined ? v : meta[k]); }
+  for (i = h + 1; i < rows.length; i++) {
     var r = rows[i];
-    if (old) {
-      if (!isTC(r[2])) continue;
-      notes.push({ tc: trim(r[2]), tag: trim(r[1]).toUpperCase(), name: trim(r[1]), fps: '', text: trim(r[6]), type: 'text' });
-    } else {
-      if (!isTC(r[1])) continue;
-      notes.push({ tc: trim(r[1]), tag: trim(r[2]).toUpperCase(), name: trim(r[3]), fps: trim(r[4 + c]), text: trim(r[5 + c]), type: 'text' });
-    }
+    if (!isTC(r[col.tc])) continue;
+    var nm = get(r, 'name');
+    notes.push({ tc: trim(r[col.tc]), tag: (get(r, 'tag') || nm).toUpperCase(), name: nm, fps: get(r, 'fps'), text: get(r, 'text'), type: 'text' });
   }
   return notes.length ? { notes: notes } : null;
 }

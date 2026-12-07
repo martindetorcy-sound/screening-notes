@@ -103,7 +103,8 @@ let files = []; // { name, notes: [...] }
 // CSV with ";", "," or tab, quotes allowed.
 function parseCSV(text) {
   text = text.replace(/^﻿/, '');
-  const first = text.split(/\r?\n/, 1)[0];
+  const lines = text.split(/\r?\n/);
+  const first = lines.find((l) => /(^|[;,\t"])\s*TC\s*($|[;,\t"])/i.test(l)) || lines[0];
   const sep = [';', '\t', ','].sort((a, b) => first.split(b).length - first.split(a).length)[0];
   const rows = []; let row = [], cell = '', q = false;
   for (let i = 0; i < text.length; i++) {
@@ -120,25 +121,30 @@ function parseCSV(text) {
 
 const isTC = (x) => /^\d\d[:;.]\d\d[:;.]\d\d[:;.]\d\d$/.test((x || '').trim());
 
-// Current format: No, TC, Code, Author, Fps, Note, Title, Fixed
-// (6 Dec 2026 version: a Colour column after Author).
-// Earlier format: No, Author, TC, TC end, Type, Duration, Comment, Position.
+// Columns are found by name (French, English or Spanish), so every version of the app's CSV works:
+//  • current: Title, Fps, Code, Author once at the top, then TC, Note, Fixed
+//  • 7 Dec 2026: No, TC, Code, Author, Fps, Note, Title, Fixed (6 Dec: also Colour)
+//  • earliest: No, Author, TC, TC end, Type, Duration, Comment, Position
+const FIELDS = {
+  tc: ['tc'], text: ['note', 'nota', 'commentaire', 'comment', 'comentario'], done: ['corrige', 'fixed', 'corregido'],
+  tag: ['code', 'codigo'], name: ['auteur', 'author', 'autor'], fps: ['fps'], title: ['titre', 'title', 'titulo'],
+};
+const fieldOf = (x) => { const k = ascii(x).toLowerCase(); return Object.keys(FIELDS).find((f) => FIELDS[f].includes(k)); };
 function readFile(name, text) {
   const rows = parseCSV(text);
   if (rows.length < 1) return null;
-  const head = rows[0].map((x) => x.trim().toLowerCase());
-  const body = isTC(rows[0][1]) || isTC(rows[0][2]) ? rows : rows.slice(1);
-  const old = head[1] && !isTC(rows[0][1]) && head[2] === 'tc';
-  const c = /^(couleur|color|colour)$/.test(head[4] || '') ? 1 : 0;
+  let h = rows.findIndex((r) => r.some((x) => fieldOf(x) === 'tc'));
+  const col = {}, meta = {};
+  if (h < 0) { h = -1; Object.assign(col, { tc: 1, tag: 2, name: 3, fps: 4, text: 5, title: 6, done: 7 }); }
+  else rows[h].forEach((x, i) => { const f = fieldOf(x); if (f && !(f in col)) col[f] = i; });
+  for (const r of rows.slice(0, Math.max(h, 0))) { const f = fieldOf(r[0]); if (f) meta[f] = r[1] || ''; }
+  const get = (r, f) => (col[f] !== undefined ? r[col[f]] : undefined) ?? meta[f] ?? '';
   const notes = [];
-  for (const r of body) {
-    if (old) {
-      if (!isTC(r[2])) continue;
-      notes.push({ tc: r[2].trim(), tag: ascii(r[1]).toUpperCase(), name: ascii(r[1]), fps: '', text: ascii(r[6]), title: '' });
-    } else {
-      if (!isTC(r[1])) continue;
-      notes.push({ tc: r[1].trim(), tag: ascii(r[2]).toUpperCase(), name: ascii(r[3]), fps: (r[4 + c] || '').trim(), text: ascii(r[5 + c]), title: ascii(r[6 + c]), done: /^(x|ok|1|oui|yes|si|s\u00ed)$/i.test((r[7 + c] || '').trim()) });
-    }
+  for (const r of rows.slice(h + 1)) {
+    const tc = (r[col.tc] || '').trim();
+    if (!isTC(tc)) continue;
+    const nm = ascii(get(r, 'name'));
+    notes.push({ tc, tag: ascii(get(r, 'tag') || nm).toUpperCase(), name: nm, fps: String(get(r, 'fps')).trim(), text: ascii(get(r, 'text')), title: ascii(get(r, 'title')), done: /^(x|ok|1|oui|yes|si|s\u00ed)$/i.test(String(get(r, 'done')).trim()) });
   }
   return notes.length ? { name, notes } : null;
 }
@@ -209,8 +215,12 @@ const titleOf = (notes) => fileSafe((notes.find((n) => n.title) || {}).title || 
 function exportCSV() {
   const { notes } = merged();
   const cell = (v) => { const x = String(v ?? ''); return /[;"]/.test(x) ? '"' + x.replace(/"/g, '""') + '"' : x; };
-  const rows = [['No', 'TC', 'Code', 'Auteur', 'Fps', 'Note', 'Titre', 'Corrige']];
-  notes.forEach((n, i) => rows.push([i + 1, n.tc, n.tag, n.name, n.fps, n.text, n.title, n.done ? 'X' : '']));
+  // Same layout as the app's CSV: Title and Fps once, then the notes. Several people, so Code and Author per note.
+  const title = (notes.find((n) => n.title) || {}).title || '';
+  const rates = [...new Set(notes.map((n) => n.fps).filter(Boolean))];
+  const many = rates.length > 1;
+  const rows = [['Titre', title], ['Fps', many ? '' : rates[0] || ''], [], ['TC', 'Code', 'Auteur', 'Note', 'Corrige'].concat(many ? ['Fps'] : [])];
+  notes.forEach((n) => rows.push([n.tc, n.tag, n.name, n.text, n.done ? 'X' : ''].concat(many ? [n.fps] : [])));
   save(rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n', `${titleOf(notes)}_toutes-les-notes_${stamp()}.csv`, 'text/csv');
 }
 
