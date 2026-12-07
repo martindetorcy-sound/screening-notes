@@ -625,8 +625,8 @@ function initLive() {
     try { $('resyncTC').focus(); } catch (_) { /* ignore */ }
   });
   $('resyncCancel').onclick = () => { $('resync').classList.remove('on'); focusNote(); };
-  $('resyncPhoto').onclick = () => { $('resync').classList.remove('on'); openCam(); };
-  $('photoBtn').addEventListener('click', () => openCam());
+  $('resyncPhoto').onclick = () => { askTilt(); $('resync').classList.remove('on'); openCam(); };
+  $('photoBtn').addEventListener('click', () => { askTilt(); openCam(); });
   $('resyncGo').onclick = () => {
     if (!rec) return;
     const s = rec.session;
@@ -1078,7 +1078,51 @@ function autoBoxes(W, H) {
   return [[0, 0, W, H], ...rel.map(([x, y, w, h]) => [x * W, y * H, w * W, h * H])];
 }
 
-const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false, scan: 0, hist: [], dz: 1, hwMax: 1 };
+const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false, scan: 0, hist: [], dz: 1, hwMax: 1, rot: +ls('camRot', '90') || 90 };
+
+/* The phone is held sideways to aim, with screen rotation locked: the capture screen is drawn turned
+   a quarter (rot = 90: top of the phone to the left; -90: to the right). The tilt sensor picks the side;
+   the flip button corrects it (and remembers it if the sensor reads the other way on this phone). */
+function askTilt() {
+  try {
+    if (window.DeviceOrientationEvent && typeof DeviceOrientationEvent.requestPermission === 'function') {
+      DeviceOrientationEvent.requestPermission().catch(() => {});
+    }
+  } catch (_) { /* no sensor */ }
+}
+function onTilt(e) {
+  if (!$('cam').classList.contains('on') || e.gamma === null) return;
+  const sign = +ls('camTiltSign', '1');
+  if (Math.abs(e.gamma) < 50 || Math.abs(e.beta) > 50) return;
+  const r = (e.gamma < 0 ? 90 : -90) * sign;
+  if (r !== cam.rot) setRot(r);
+}
+function setRot(r) {
+  cam.rot = r;
+  lsSet('camRot', r);
+  cam.hist = [];
+  layoutCam();
+}
+function layoutCam() {
+  const box = $('camBox'), W = $('cam').clientWidth, H = $('cam').clientHeight;
+  box.style.width = H + 'px'; box.style.height = W + 'px';
+  box.style.transform = `translate(-50%, -50%) rotate(${cam.rot}deg)`;
+  // The video is drawn straight on the phone (counter-turned), so its box is the view's box turned too.
+  const view = $('camView'), v = $('camVideo');
+  const vw = view.offsetWidth, vh = view.offsetHeight;
+  v.style.width = vh + 'px'; v.style.height = vw + 'px';
+  v.style.left = (vw - vh) / 2 + 'px'; v.style.top = (vh - vw) / 2 + 'px';
+  v.style.transform = `rotate(${-cam.rot}deg)` + (cam.dz > 1 ? ` scale(${cam.dz})` : '');
+}
+// The camera picture turned upright (as the person sees it), full size.
+function uprightFrame(v) {
+  const c = document.createElement('canvas');
+  const w = v.videoWidth, h = v.videoHeight;
+  c.width = h; c.height = w;
+  const g = c.getContext('2d');
+  g.translate(h / 2, w / 2); g.rotate(-cam.rot * Math.PI / 180); g.drawImage(v, -w / 2, -h / 2);
+  return c;
+}
 
 function camMsg(key, vars) { $('camMsg').textContent = key ? t(key, vars) : ''; }
 
@@ -1093,6 +1137,7 @@ async function openCam() {
   if (rec.phase === 'live' && $('noteInput').value.trim()) commitNote();
   try { $('noteInput').blur(); } catch (_) { /* ignore */ }
   $('cam').classList.add('on');
+  layoutCam();
   getOCR().catch(() => {});
   await startCamStream();
 }
@@ -1142,24 +1187,25 @@ function setZoom(z) {
   $('camZoomVal').textContent = (z < 10 && z % 1 ? z.toFixed(1) : z) + '×';
   const hw = Math.min(z, cam.hwMax);
   cam.dz = z / hw;
-  $('camVideo').style.transform = cam.dz > 1 ? `scale(${cam.dz})` : '';
+  layoutCam();
   const track = cam.stream && cam.stream.getVideoTracks()[0];
   if (track && cam.hwMax > 1) track.applyConstraints({ advanced: [{ zoom: hw }] }).catch(() => {});
   cam.hist = [];
 }
 
 // What the screen shows of the picture, in the picture's own pixels ("cover" plus digital zoom).
+// Sizes are read without the quarter turn (offsetWidth), w × h is the upright picture.
 function viewMap(w, h, dz = 1) {
-  const view = $('camView').getBoundingClientRect();
+  const view = { width: $('camView').offsetWidth, height: $('camView').offsetHeight };
   const k = Math.max(view.width / w, view.height / h) * dz;
   return { view, k, ox: (view.width - w * k) / 2, oy: (view.height - h * k) / 2 };
 }
 
-// The viewfinder frame, in the picture's own pixels.
+// The viewfinder frame (CSS: 12 % margins, 4:1, centred), in the picture's own pixels.
 function guideBox(w, h, dz = 1) {
-  const g = $('camGuide').getBoundingClientRect();
   const { view, k, ox, oy } = viewMap(w, h, dz);
-  let x = (g.left - view.left - ox) / k, y = (g.top - view.top - oy) / k, bw = g.width / k, bh = g.height / k;
+  const gw = view.width * 0.76, gh = gw / 4, gx = view.width * 0.12, gy = (view.height - gh) / 2;
+  let x = (gx - ox) / k, y = (gy - oy) / k, bw = gw / k, bh = gh / k;
   x = Math.max(0, x); y = Math.max(0, y); bw = Math.min(w - x, bw); bh = Math.min(h - y, bh);
   return bw > 20 && bh > 10 ? [x, y, bw, bh] : [0, 0, w, h];
 }
@@ -1173,8 +1219,8 @@ function camSynced(at, f, typed = false) {
   if (!typed) warn(t('cam_synced', { tc: formatTC(f, s.rate) }));
 }
 
-// Live camera: reads the frame continuously and syncs by itself once the reading is sure
-// (two treatments agree, or two pictures agree with the time between them).
+// Live camera: reads the frame continuously and syncs by itself once two pictures agree
+// with the time between them (the TC runs during the screening).
 async function scanLoop() {
   const id = ++cam.scan;
   const v = $('camVideo');
@@ -1185,16 +1231,18 @@ async function scanLoop() {
   while (live()) {
     if (!v.videoWidth) { await new Promise((r) => setTimeout(r, 150)); continue; }
     const at = nowS();
-    const [x, y, w, h] = guideBox(v.videoWidth, v.videoHeight, cam.dz);
+    const up = uprightFrame(v);
+    const [x, y, w, h] = guideBox(up.width, up.height, cam.dz);
     grab.width = Math.round(w); grab.height = Math.round(h);
-    grab.getContext('2d').drawImage(v, x, y, w, h, 0, 0, grab.width, grab.height);
+    grab.getContext('2d').drawImage(up, x, y, w, h, 0, 0, grab.width, grab.height);
     let r = null;
     try { r = await readBand(grab, [0, 0, grab.width, grab.height], rec.session.rate, camExpected(at), live, true); } catch (_) { /* next frame */ }
     if (!live()) return;
     if (!r) continue;
     const fps = rateOf(rec.session.rate).fps;
     const prev = cam.hist.find((p) => Math.abs((r.f - p.f) - (at - p.at) * fps) <= tol);
-    if (r.sure || prev) { camSynced(at, r.f); return; }
+    // Two pictures must agree with the time between them: a misread (or an upside-down picture) does not.
+    if (prev) { camSynced(at, r.f); return; }
     cam.hist.push({ at, f: r.f });
     if (cam.hist.length > 6) cam.hist.shift();
     camMsg('cam_almost', { tc: formatTC(r.f, rec.session.rate) });
@@ -1247,13 +1295,14 @@ function snap() {
   if (!cam.stream || !v.videoWidth) return;
   const at = nowS();
   buzz(20);
-  // Keeps only what was on screen (digital zoom).
-  const { view, k, ox, oy } = viewMap(v.videoWidth, v.videoHeight, cam.dz);
+  // Upright, and only what was on screen (digital zoom).
+  const up = uprightFrame(v);
+  const { view, k, ox, oy } = viewMap(up.width, up.height, cam.dz);
   const x = Math.max(0, -ox / k), y = Math.max(0, -oy / k);
-  const w = Math.min(v.videoWidth - x, view.width / k), h = Math.min(v.videoHeight - y, view.height / k);
+  const w = Math.min(up.width - x, view.width / k), h = Math.min(up.height - y, view.height / k);
   const c = document.createElement('canvas');
   c.width = Math.round(w); c.height = Math.round(h);
-  c.getContext('2d').drawImage(v, x, y, w, h, 0, 0, c.width, c.height);
+  c.getContext('2d').drawImage(up, x, y, w, h, 0, 0, c.width, c.height);
   showShot(c, c.width, c.height, at, false);
   stopCamStream();
 }
@@ -1261,6 +1310,12 @@ function snap() {
 function initCam() {
   attachTCMask($('camTC'));
   $('camSnap').addEventListener('click', snap);
+  $('camFlip').addEventListener('click', () => {
+    if (cam.tiltSeen) lsSet('camTiltSign', -(+ls('camTiltSign', '1')));
+    setRot(-cam.rot);
+  });
+  window.addEventListener('deviceorientation', (e) => { if (e.gamma !== null) cam.tiltSeen = true; onTilt(e); });
+  window.addEventListener('resize', () => { if ($('cam').classList.contains('on')) layoutCam(); });
   $('camZoom').addEventListener('input', () => setZoom(+$('camZoom').value));
   $('camZoomIn').addEventListener('click', () => setZoom(+$('camZoom').value * 1.5));
   $('camZoomOut').addEventListener('click', () => setZoom(+$('camZoom').value / 1.5));
@@ -1288,13 +1343,13 @@ function initCam() {
   $('camShot').addEventListener('click', async (e) => {
     const c = $('camShot');
     if (cam.zoom) { cam.zoom = false; c.style.transform = ''; return; }
-    const r = c.getBoundingClientRect();
+    const r = { width: c.offsetWidth, height: c.offsetHeight };
     const k = Math.max(r.width / c.width, r.height / c.height);
     const ox = (r.width - c.width * k) / 2, oy = (r.height - c.height * k) / 2;
-    const x = (e.clientX - r.left - ox) / k, y = (e.clientY - r.top - oy) / k;
+    const x = (e.offsetX - ox) / k, y = (e.offsetY - oy) / k;
     if (x < 0 || y < 0 || x > c.width || y > c.height) return;
     cam.zoom = true;
-    c.style.transformOrigin = `${e.clientX - r.left}px ${e.clientY - r.top}px`;
+    c.style.transformOrigin = `${e.offsetX}px ${e.offsetY}px`;
     c.style.transform = 'scale(3)';
     const bw = c.width * 0.5, bh = Math.min(c.height, bw / 3);
     const bx = Math.max(0, Math.min(c.width - bw, x - bw / 2)), by = Math.max(0, Math.min(c.height - bh, y - bh / 2));
@@ -1337,7 +1392,7 @@ initBulk();
 initCam();
 setTimeout(prefetchOCR, 6000);
 $('recBtn').onclick = () => startScreening();
-$('recPhotoBtn').onclick = async () => { await startScreening(); if (rec && rec.phase === 'wait') openCam(); };
+$('recPhotoBtn').onclick = async () => { askTilt(); await startScreening(); if (rec && rec.phase === 'wait') openCam(); };
 renderSessions();
 offerResume();
 clearOldExports();
@@ -1345,4 +1400,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, readTC, readBand, autoBoxes, ocrCanvas, getOCR, applySync };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync };
