@@ -25,5 +25,12 @@ Le TC suit l'horloge du téléphone : il reste juste si l'écran se verrouille, 
 - Page **Screening Markers** (`markers/`, https://martindetorcy-sound.github.io/screening-notes/markers/) : on y dépose les CSV de chaque personne. Elle affiche toutes les notes par TC et exporte un CSV de toutes les notes, et un EDL de markers pour DaVinci Resolve (Timeline → Import → Timeline Markers from EDL).
 - App Mac **Screening Markers** (`mac/`, https://martindetorcy-sound.github.io/screening-notes/mac/) : on dépose les CSV dessus (ceux de chacun, ou le CSV de toutes les notes) avec la session Pro Tools ouverte ; elle crée un marker par note (sans couleur) qui commence par le code de la personne, via le Pro Tools Scripting SDK d'Avid (PTSL, Pro Tools 2023.3+). Aucune installation à part : JavaScript for Automation + curl, déjà présents sur macOS.
 
+## Sync Check (boîte à outils post-prod)
+App séparée dans `sync/` : https://martindetorcy-sound.github.io/screening-notes/sync/
+On filme un pop (flash + bip) avec le téléphone, l'app mesure le décalage image/son (ms et images au fps du projet) et dit SYNCHRO / LIMITE / DÉSYNCHRO.
+- Image : luminosité de chaque image lue pendant la lecture (`requestVideoFrameCallback`), milieu du flash pondéré par la lumière. Son : piste audio décodée, début du bip à l'échantillon. Flash et bip d'un pop durent le même temps, on compare donc leurs milieux.
+- Calibration : `sync/calibration.mp4` (30 i/s, 8 pops de 2 images toutes les 2 s) passée sur le Mac et filmée ; le décalage propre du téléphone est gardé par fps caméra et retiré des mesures.
+- Compensation optionnelle de la distance aux enceintes (2,9 ms/m).
+
 ## Technique
 Fichiers statiques, sans build. `app.js` (interface, notes, exports), `tc.js` (timecode), `clean.js` (texte en ASCII pour les exports), `i18n.js` (textes), `sw.js` (hors ligne).
