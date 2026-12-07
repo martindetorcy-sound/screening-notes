@@ -243,7 +243,7 @@ function syncNow() {
 }
 
 // The picture showed TC `frames` at time `at` (seconds, same clock as nowS).
-function applySync(at, frames) {
+function applySync(at, frames, keepCam = false) {
   if (!rec) return;
   const s = rec.session;
   s.syncs.push({ t: at, frames });
@@ -255,7 +255,7 @@ function applySync(at, frames) {
   warn(t('synced'));
   save();
   renderLive();
-  focusNote();
+  if (!keepCam) focusNote();
 }
 
 async function stopScreening() {
@@ -954,7 +954,22 @@ async function prefetchOCR() {
 let ocrReady = null;
 function getOCR() {
   if (!ocrReady) {
-    ocrReady = (async () => {
+    ocrReady = newOCR();
+    ocrReady.catch(() => { ocrReady = null; });
+  }
+  return ocrReady;
+}
+// A second reader, so that two pictures are read at the same time (phones have several cores).
+let ocrReady2 = null;
+function getOCR2() {
+  if (!ocrReady2) {
+    ocrReady2 = newOCR();
+    ocrReady2.catch(() => { ocrReady2 = null; });
+  }
+  return ocrReady2;
+}
+function newOCR() {
+    return (async () => {
       if (!window.Tesseract) {
         await new Promise((res, rej) => {
           const sc = document.createElement('script');
@@ -969,9 +984,6 @@ function getOCR() {
       await w.setParameters({ tessedit_char_whitelist: '0123456789:;.' });
       return w;
     })();
-    ocrReady.catch(() => { ocrReady = null; });
-  }
-  return ocrReady;
 }
 
 // Every plausible TC in the OCR text, as frames. Separated groups (10:00:12:07) anywhere first;
@@ -1014,13 +1026,16 @@ function ocrCanvas(src, sx, sy, sw, sh, mode, angle = 0, maxW = 1600) {
   const bright = mode === 'led' || mode === 'max';
   for (let i = 0, j = 0; j < n; i += 4, j++) {
     // white: only near-white pixels stay bright. led/max: any bright colour (green, red, amber LEDs).
-    const y = mode === 'white' ? Math.min(p[i], p[i + 1], p[i + 2]) : bright ? Math.max(p[i], p[i + 1], p[i + 2]) : 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    const lo3 = Math.min(p[i], p[i + 1], p[i + 2]), hi3 = Math.max(p[i], p[i + 1], p[i + 2]);
+    // wsat / wbin: white and grey, not coloured (a white TC over a blue sky).
+    const y = mode === 'white' ? lo3 : mode === 'wsat' || mode === 'wbin' ? lo3 - (hi3 - lo3) : bright ? hi3 : 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
     v[j] = y;
   }
   // LED displays: the dots of each digit are melted together, then cut black/white.
-  if (mode === 'led') {
-    boxBlur(v, c.width, c.height, Math.max(1, Math.round(c.height / 70)));
-    boxBlur(v, c.width, c.height, Math.max(1, Math.round(c.height / 70)));
+  if (mode === 'led' || mode === 'wbin') {
+    const r = Math.max(1, Math.round(c.height / (mode === 'led' ? 70 : 140)));
+    boxBlur(v, c.width, c.height, r);
+    boxBlur(v, c.width, c.height, r);
     const th = otsu(v);
     for (let i = 0, j = 0; j < n; i += 4, j++) { const y = v[j] > th ? 0 : 255; p[i] = p[i + 1] = p[i + 2] = y; }
     g.putImageData(img, 0, 0);
@@ -1087,14 +1102,16 @@ function secCandidates(text) {
   return out;
 }
 
-async function readSecs(src, box, isCurrent = () => true, tries = [['led', '7'], ['max', '7'], ['light', '7']]) {
-  const w = await getOCR();
+// Returns the candidates, with .conf (the reader's confidence, 0-100).
+async function readSecs(src, box, isCurrent = () => true, tries = [['led', '7'], ['max', '7'], ['light', '7']], worker = null, angle = 0) {
+  const w = worker || await getOCR();
   const [sx, sy, sw, sh] = box;
   for (const [mode, psm] of tries) {
     if (!isCurrent()) return [];
     await w.setParameters({ tessedit_pageseg_mode: psm });
-    const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, mode, 0, 1000));
+    const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, mode, angle, 1000));
     const c = secCandidates(r.data.text);
+    c.conf = r.data.confidence || 0;
     if (c.length) return c;
   }
   return [];
@@ -1243,7 +1260,7 @@ function stopCamStream() {
 function closeCam() {
   stopCamStream();
   cam.job++;
-  $('cam').classList.remove('on', 'shot');
+  $('cam').classList.remove('on', 'shot', 'refine');
   try { $('camTC').blur(); } catch (_) { /* ignore */ }
   if (rec && rec.phase === 'live') focusNote();
 }
@@ -1291,8 +1308,9 @@ function camSynced(at, f, typed = false) {
 /* Live camera: reads HH:MM:SS on each picture, without the frames (too fast to be read on a display).
    Each reading of second S at time t says: the TC second started between t-1 and t, i.e. the offset
    TC - clock lies in [S - t, S + 1 - t]. Readings are voted: the offset that most readings agree on wins,
-   misreads fall out, and the window narrows each time the seconds change. Synced once at least
-   4 readings (60 % of the recent ones) over 2 different seconds agree within 0.4 s. */
+   misreads fall out, and the window narrows each time the seconds change.
+   As soon as 2 readings agree (60 % of the recent ones) the sync is set (within half a second); the camera
+   stays open a few seconds to refine it while the TC stays readable, then closes by itself. */
 function secVote(reads) {
   const ev = [];
   for (const r of reads) { ev.push([r.S - r.at, 1]); ev.push([r.S + 1 - r.at, -1]); }
@@ -1306,43 +1324,110 @@ function secVote(reads) {
   return { n: best, lo, hi, secs: new Set(agree.map((r) => r.S)).size };
 }
 
+// Picture treatments, tried in the order that has worked best so far (TC burnt in the picture, LED display…).
+const SCAN_MODES = ['light', 'led', 'wbin', 'white', 'max', 'dark'];
+const modeScore = {};
+function rankedModes() {
+  return SCAN_MODES.slice().sort((a, b) => (modeScore[b] || 0) - (modeScore[a] || 0));
+}
+
 async function scanLoop() {
   const id = ++cam.scan;
   const v = $('camVideo');
-  const grab = document.createElement('canvas');
   const live = () => id === cam.scan && cam.stream && !cam.shot && rec;
-  try { await getOCR(); } catch (_) { if (live()) camMsg('cam_no_ocr'); return; }
+  let workers;
+  try {
+    workers = [await getOCR()];
+    getOCR2().then((w) => { if (live()) { workers.push(w); reader(w); } }).catch(() => {});
+  } catch (_) { if (live()) camMsg('cam_no_ocr'); return; }
   const reads = [];
-  while (live()) {
-    if (!v.videoWidth) { await new Promise((r) => setTimeout(r, 150)); continue; }
-    const at = nowS();
-    const up = uprightFrame(v);
-    const [x, y, w, h] = guideBox(up.width, up.height, cam.dz);
-    grab.width = Math.round(w); grab.height = Math.round(h);
-    grab.getContext('2d').drawImage(up, x, y, w, h, 0, 0, grab.width, grab.height);
-    let c = [];
-    try { c = await readSecs(grab, [0, 0, grab.width, grab.height], live); } catch (_) { /* next picture */ }
+  const st = { entry: null, firstAt: 0, lastAgree: 0, turn: 0, upright: 0 };
+  const rate = rec.session.rate;
+  const nom = rateOf(rate).nominal;
+
+  const finish = () => {
+    const f = st.entry.frames;
+    closeCam();
+    buzz([30, 60, 30]);
+    warn(t('cam_synced', { tc: formatTC(f, rate) }));
+  };
+
+  const onRead = (at, c) => {
     if (!live()) return;
-    if (!c.length) continue;
-    // Several numbers read: the one that fits the readings so far.
-    let S = c[0];
-    if (reads.length) {
+    const now = nowS();
+    if (c.length) {
+      // Several numbers read: the one that fits the readings so far.
+      let S = c[0];
+      if (reads.length) {
+        const vote = secVote(reads);
+        const off = (vote.lo + vote.hi) / 2;
+        S = c.reduce((b, x) => (Math.abs(x - at - off) < Math.abs(b - at - off) ? x : b), c[0]);
+      }
+      reads.push({ at, S });
+      reads.sort((x, y) => x.at - y.at);
+      while (reads.length > 20 || (reads.length && now - reads[0].at > 20)) reads.shift();
       const vote = secVote(reads);
-      const off = (vote.lo + vote.hi) / 2;
-      S = c.reduce((b, x) => (Math.abs(x - at - off) < Math.abs(b - at - off) ? x : b), c[0]);
+      if (vote.n >= 2 && vote.n >= reads.length * 0.6) {
+        const frames = Math.round(((vote.lo + vote.hi) / 2 + now) * nom);
+        st.lastAgree = now;
+        if (!st.entry) {
+          // First sync: set now, keep refining.
+          applySync(now, frames, true);
+          st.entry = rec.session.syncs.find((x) => x.t === now && x.frames === frames);
+          st.firstAt = now;
+          buzz(40);
+          $('cam').classList.add('refine');
+        } else if (st.entry) {
+          st.entry.t = now; st.entry.frames = frames;
+          rec.session.syncs.sort((x, y) => x.t - y.t);
+          save();
+        }
+        camMsg('cam_refine', { tc: formatTC(frames, rate).slice(0, 8), ms: Math.round((vote.hi - vote.lo) * 500) });
+        if (vote.hi - vote.lo <= 0.15) { finish(); return; }
+      } else if (!st.entry) {
+        camMsg('cam_almost', { tc: formatTC(S * nom, rate).slice(0, 8) });
+      }
     }
-    reads.push({ at, S });
-    while (reads.length > 16 || (reads.length && at - reads[0].at > 20)) reads.shift();
-    const vote = secVote(reads);
-    const rate = rec.session.rate;
-    const nom = rateOf(rate).nominal;
-    if (vote.n >= 4 && vote.secs >= 2 && vote.n >= reads.length * 0.6 && vote.hi - vote.lo <= 0.4) {
-      const tcSec = (vote.lo + vote.hi) / 2 + at;
-      camSynced(at, Math.round(tcSec * nom));
-      return;
+    // Refining stops after 3 s, or 1.5 s without a reading that agrees (TC no longer readable).
+    if (st.entry && (now - st.firstAt > 3 || now - st.lastAgree > 1.5)) finish();
+  };
+
+  const reader = async (w) => {
+    const grab = document.createElement('canvas');
+    while (live()) {
+      if (!v.videoWidth) { await new Promise((r) => setTimeout(r, 100)); continue; }
+      const at = nowS();
+      const up = uprightFrame(v);
+      const [x, y, bw, bh] = guideBox(up.width, up.height, cam.dz);
+      grab.width = Math.round(bw); grab.height = Math.round(bh);
+      grab.getContext('2d').drawImage(up, x, y, bw, bh, 0, 0, grab.width, grab.height);
+      // Best treatment so far, plus one other in turn (so a better one can be found).
+      const ranked = rankedModes();
+      const other = ranked[1 + (st.turn++ % (ranked.length - 1))];
+      let c = [];
+      let used = null;
+      for (const mode of [ranked[0], other]) {
+        try { c = await readSecs(grab, [0, 0, grab.width, grab.height], live, [[mode, '7']], w); } catch (_) { c = []; }
+        if (c.length) { modeScore[mode] = (modeScore[mode] || 0) + 1; used = mode; break; }
+        if (!live()) return;
+      }
+      // Until the side is confirmed: an upside-down TC can also look like a TC. Read it turned round too;
+      // if that reads better, the picture was upside down: turn the screen round and start again.
+      if (c.length && st.upright < 2) {
+        let r = [];
+        try { r = await readSecs(grab, [0, 0, grab.width, grab.height], live, [[used, '7']], w, 180); } catch (_) { r = []; }
+        if (!live()) return;
+        if (r.length && r.conf > c.conf + 5) {
+          st.upright = 0; reads.length = 0;
+          if (!st.entry) { setRot(-cam.rot); camMsg('cam_flipped'); }
+          continue;
+        }
+        st.upright++;
+      }
+      onRead(at, c);
     }
-    camMsg('cam_almost', { tc: formatTC(S * nom, rate).slice(0, 8) });
-  }
+  };
+  reader(workers[0]);
 }
 
 function showShot(src, w, h, at, approx) {
@@ -1427,6 +1512,7 @@ function initCam() {
   }, { passive: true });
   $('camView').addEventListener('touchend', () => { pinch = null; }, { passive: true });
   $('camCancel').addEventListener('click', closeCam);
+  $('camDone').addEventListener('click', closeCam);
   $('camCancel2').addEventListener('click', closeCam);
   $('camRetake').addEventListener('click', () => startCamStream());
   $('camOk').addEventListener('click', () => {
@@ -1496,4 +1582,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, secCandidates, readSecs, secVote, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, secCandidates, readSecs, secVote, rankedModes, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync };
