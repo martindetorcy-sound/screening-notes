@@ -81,7 +81,7 @@ function initSettings() {
   $('showTC').onchange = () => lsSet('showTC', $('showTC').checked ? '1' : '0');
   $('dim').oninput = () => { lsSet('dim', $('dim').value); applyDim(); };
   renderKeyEditor();
-  $('keyReset').onclick = () => { setKeys(0, defaultKeys(0)); setKeys(1, defaultKeys(1)); renderKeyEditor(); };
+  $('keyReset').onclick = () => { PAGES.forEach((p) => setKeys(p, defaultKeys(p))); renderKeyEditor(); };
 }
 function applyLang() {
   setLang(ls('lang', guessLang()));
@@ -144,13 +144,17 @@ function initUser() {
   renderUser();
 }
 
-/* ---------------- Shortcuts: two pages of 16 ---------------- */
+/* ---------------- Shortcuts: three pages of 16 ---------------- */
 
 const DEFAULT_KEYS = ['DX', 'FX', 'BG', 'MX', 'FLY', 'CLIC', 'NOISE', '+', '-', 'TRANSITION', '', '', '', '', '', ''];
 const DEFAULT_KEYS2 = ['Bien', 'muy bien', 'fantástico', 'eres un genio', 'que maravilla', 'mas motor', 'mas moto', 'eres un mago',
   'que genialidad', 'Oh La La', 'perfecto', 'Sos un crack', 'De diez', 'Golazo', 'Bárbaro', 'Es una masa, che'];
-const KEY_STORE = ['keys', 'keys2']; // page 1 under 'keys' (as before), page 2 under 'keys2'
-const defaultKeys = (page) => (page === 0 ? DEFAULT_KEYS : DEFAULT_KEYS2).slice();
+// Page 3: colour grading notes, in plain English (for colourists on DaVinci).
+const DEFAULT_KEYS3 = ['Match', "Doesn't match", 'Too bright', 'Too dark', 'Blown out', 'Crushed blacks', 'Too warm', 'Too cool',
+  'Skin tones off', 'Too saturated', 'More saturation', 'More contrast', 'Less contrast', 'Green cast', 'Flicker', 'Check this shot'];
+const KEY_STORE = ['keys', 'keys2', 'keys3']; // page 1 under 'keys' (as before), then 'keys2', 'keys3'
+const PAGES = [0, 1, 2];
+const defaultKeys = (page) => [DEFAULT_KEYS, DEFAULT_KEYS2, DEFAULT_KEYS3][page].slice();
 function getKeys(page = keyPage()) {
   try {
     const k = JSON.parse(ls(KEY_STORE[page], 'null'));
@@ -160,11 +164,11 @@ function getKeys(page = keyPage()) {
   return defaultKeys(page);
 }
 function setKeys(page, arr) { lsSet(KEY_STORE[page], JSON.stringify(arr)); }
-function keyPage() { return ls('keyPage', '0') === '1' ? 1 : 0; }
+function keyPage() { const p = +ls('keyPage', '0'); return PAGES.includes(p) ? p : 0; }
 function renderKeyEditor() {
   const box = $('keyEdit');
   box.textContent = '';
-  for (const page of [0, 1]) {
+  for (const page of PAGES) {
     const h = document.createElement('div');
     h.className = 'keypage-title';
     h.textContent = t('preset_page', { n: page + 1 });
@@ -403,7 +407,7 @@ function beginKeyEdit(i) {
   inp.value = getKeys(keyPage())[i];
   inp.maxLength = 20;
   inp.placeholder = t('preset_ph');
-  $('noteTC').textContent = t('preset_n', { n: (keyPage() ? '2.' : '') + (i + 1) });
+  $('noteTC').textContent = t('preset_n', { n: (keyPage() ? keyPage() + 1 + '.' : '') + (i + 1) });
   $('noteForm').classList.add('editing');
   renderKeys();
   buzz(30);
