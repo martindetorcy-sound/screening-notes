@@ -974,50 +974,72 @@ function getOCR() {
   return ocrReady;
 }
 
-// Every plausible TC in the OCR text, as frames.
+// Every plausible TC in the OCR text, as frames. Separated groups (10:00:12:07) anywhere first;
+// only if there are none, 8 digits on their own (10001207 or 10 00 12 07).
 function tcCandidates(text, rate) {
   const out = [];
   const nom = rateOf(rate).nominal;
-  for (const line of String(text).split(/\n/)) {
-    const d = line.replace(/\s+/g, '');
-    const re = /(\d\d)[:;.]?(\d\d)[:;.]?(\d\d)[:;.]?(\d\d)/g;
-    let m;
-    while ((m = re.exec(d))) {
-      const [h, mi, s, f] = m.slice(1).map(Number);
-      if (h < 24 && mi < 60 && s < 60 && f < nom) {
-        const fr = parseTC(`${m[1]}:${m[2]}:${m[3]}:${m[4]}`, rate);
-        if (fr !== null) out.push(fr);
-      }
+  const add = (m) => {
+    const [h, mi, s] = m.slice(1, 4);
+    // A misread frame number costs less than a second: kept, within range.
+    const f = String(Math.min(+m[4], nom - 1)).padStart(2, '0');
+    if (+h < 24 && +mi < 60 && +s < 60) {
+      const fr = parseTC(`${h}:${mi}:${s}:${f}`, rate);
+      if (fr !== null && !out.includes(fr)) out.push(fr);
     }
-  }
+  };
+  const lines = String(text).split(/\n/).map((l) => l.replace(/\s*([:;.])\s*/g, '$1').replace(/\s+/g, ' '));
+  for (const d of lines) for (const m of d.matchAll(/(?=(\d\d)[:;.](\d\d)[:;.](\d\d)[:;.](\d\d))/g)) add(m);
+  if (!out.length) for (const d of lines) for (const m of d.matchAll(/(?:^|[^\d ])\s*(\d\d) ?(\d\d) ?(\d\d) ?(\d\d)(?![\d])/g)) add(m);
   return out;
 }
 
-// Grey, white text made black (burnt-in TCs are usually white on black), at most 1600 px wide.
-function ocrCanvas(src, sx, sy, sw, sh, invert) {
-  const k = Math.min(3, 1600 / sw);
+// Prepares a part of the photo for reading: enlarged, grey, contrast stretched, text dark on light.
+// mode 'white': keeps only near-white pixels bright (burnt-in TCs are white or grey, the picture is coloured).
+function ocrCanvas(src, sx, sy, sw, sh, mode, angle = 0) {
+  const k = Math.max(0.5, Math.min(3, 1600 / sw));
   const c = document.createElement('canvas');
   c.width = Math.round(sw * k); c.height = Math.round(sh * k);
-  const g = c.getContext('2d');
+  const g = c.getContext('2d', { willReadFrequently: true });
+  if (angle) {
+    // Phone held a little crooked: straighten.
+    g.fillStyle = mode === 'dark' ? '#fff' : '#000';
+    g.fillRect(0, 0, c.width, c.height);
+    g.translate(c.width / 2, c.height / 2); g.rotate(angle * Math.PI / 180); g.translate(-c.width / 2, -c.height / 2);
+  }
   g.drawImage(src, sx, sy, sw, sh, 0, 0, c.width, c.height);
+  g.setTransform(1, 0, 0, 1, 0, 0);
   const img = g.getImageData(0, 0, c.width, c.height); const p = img.data;
-  for (let i = 0; i < p.length; i += 4) {
-    let y = 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-    if (invert) y = 255 - y;
+  const n = p.length / 4, v = new Float32Array(n), hist = new Uint32Array(256);
+  for (let i = 0, j = 0; j < n; i += 4, j++) {
+    const y = mode === 'white' ? Math.min(p[i], p[i + 1], p[i + 2]) : 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    v[j] = y; hist[y | 0]++;
+  }
+  // 1 % / 99.5 % levels → 0..255
+  let lo = 0, hi = 255, acc = 0;
+  for (; lo < 255 && (acc += hist[lo]) < n * 0.01; lo++);
+  acc = 0;
+  for (; hi > 0 && (acc += hist[hi]) < n * 0.005; hi--);
+  const span = Math.max(16, hi - lo);
+  const inv = mode !== 'dark';
+  for (let i = 0, j = 0; j < n; i += 4, j++) {
+    let y = Math.max(0, Math.min(255, (v[j] - lo) * 255 / span));
+    if (inv) y = 255 - y;
     p[i] = p[i + 1] = p[i + 2] = y;
   }
   g.putImageData(img, 0, 0);
   return c;
 }
 
-// `boxes`: parts of the picture to try in turn, [x, y, w, h] in pixels.
-async function readTC(src, boxes, rate, expect) {
+// `boxes`: parts of the picture to try in turn, [x, y, w, h] in pixels. Stops at the first TC found.
+async function readTC(src, boxes, rate, expect, isCurrent = () => true) {
   const w = await getOCR();
   for (const [i, [sx, sy, sw, sh]] of boxes.entries()) {
-    const tries = i ? [[true, '6'], [false, '6']] : [[true, '6'], [true, '3'], [false, '6'], [true, '11']];
-    for (const [inv, psm] of tries) {
+    const tries = i ? [['white', '6'], ['white', '11']] : [['white', '6'], ['light', '6'], ['white', '11'], ['light', '3'], ['dark', '6']];
+    for (const [mode, psm] of tries) {
+      if (!isCurrent()) return null;
       await w.setParameters({ tessedit_pageseg_mode: psm });
-      const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, inv));
+      const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, mode));
       const all = tcCandidates(r.data.text, rate);
       // Several numbers on the photo: the one closest to the expected TC.
       if (all.length) return all.sort((a, b) => Math.abs(a - expect) - Math.abs(b - expect))[0];
@@ -1026,12 +1048,37 @@ async function readTC(src, boxes, rate, expect) {
   return null;
 }
 
-// Whole photo, then where burnt-in TCs usually sit (top or bottom, centred), enlarged.
-function autoBoxes(W, H) {
-  return [[0, 0, W, H], ...[[0.2, 0, 0.6, 0.35], [0.2, 0.65, 0.6, 0.35], [0.3, 0, 0.4, 0.22], [0.3, 0.78, 0.4, 0.22]].map(([x, y, w, h]) => [x * W, y * H, w * W, h * H])];
+// Reads the TC in one part of the photo (the frame of the viewfinder) with several image treatments.
+// sure = two treatments agree (within half a second), else the single best guess.
+async function readBand(src, box, rate, expect, isCurrent = () => true, quick = false) {
+  const w = await getOCR();
+  const [sx, sy, sw, sh] = box;
+  const tol = Math.round(rateOf(rate).nominal / 2);
+  const seen = [];
+  const tries = [['white', '7', 0], ['light', '7', 0], ['white', '7', -5], ['white', '7', 5], ['light', '7', -5], ['light', '7', 5],
+    ['white', '6', 0], ['dark', '7', 0], ['white', '11', 0], ['light', '11', 0]];
+  for (const [mode, psm, angle] of quick ? tries.slice(0, 4) : tries) {
+    if (!isCurrent()) return null;
+    await w.setParameters({ tessedit_pageseg_mode: psm });
+    const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, mode, angle));
+    for (const f of tcCandidates(r.data.text, rate)) {
+      const twin = seen.find((x) => Math.abs(x - f) <= tol);
+      if (twin !== undefined) return { f: twin, sure: true };
+      seen.push(f);
+    }
+  }
+  if (!seen.length) return null;
+  return { f: seen.sort((a, b) => Math.abs(a - expect) - Math.abs(b - expect))[0], sure: false };
 }
 
-const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false };
+// Whole photo, then bands and tiles (where burnt-in TCs usually sit first), enlarged.
+function autoBoxes(W, H) {
+  const rel = [[0.15, 0, 0.7, 0.3], [0.15, 0.7, 0.7, 0.3], [0, 0.3, 1, 0.4]];
+  for (const y of [0, 0.7, 0.175, 0.525, 0.35]) for (const x of [0.25, 0, 0.5]) rel.push([x, y, 0.5, 0.3]);
+  return [[0, 0, W, H], ...rel.map(([x, y, w, h]) => [x * W, y * H, w * W, h * H])];
+}
+
+const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false, scan: 0, hist: [] };
 
 function camMsg(key, vars) { $('camMsg').textContent = key ? t(key, vars) : ''; }
 
@@ -1051,7 +1098,7 @@ async function openCam() {
 }
 
 async function startCamStream() {
-  cam.shot = false; cam.zoom = false; cam.job++;
+  cam.shot = false; cam.zoom = false; cam.job++; cam.hist = [];
   $('cam').classList.remove('shot');
   $('camShot').style.transform = '';
   $('camTC').value = '';
@@ -1062,12 +1109,14 @@ async function startCamStream() {
     const v = $('camVideo');
     v.srcObject = cam.stream;
     await v.play().catch(() => {});
+    scanLoop();
   } catch (e) {
     camMsg('cam_denied');
   }
 }
 
 function stopCamStream() {
+  cam.scan++;
   if (cam.stream) cam.stream.getTracks().forEach((tr) => tr.stop());
   cam.stream = null;
   $('camVideo').srcObject = null;
@@ -1081,6 +1130,54 @@ function closeCam() {
   if (rec && rec.phase === 'live') focusNote();
 }
 
+// The viewfinder frame, in the picture's own pixels (video and photo are shown "cover" in #camView).
+function guideBox(w, h) {
+  const view = $('camView').getBoundingClientRect();
+  const g = $('camGuide').getBoundingClientRect();
+  const k = Math.max(view.width / w, view.height / h);
+  const ox = (view.width - w * k) / 2, oy = (view.height - h * k) / 2;
+  let x = (g.left - view.left - ox) / k, y = (g.top - view.top - oy) / k, bw = g.width / k, bh = g.height / k;
+  x = Math.max(0, x); y = Math.max(0, y); bw = Math.min(w - x, bw); bh = Math.min(h - y, bh);
+  return bw > 20 && bh > 10 ? [x, y, bw, bh] : [0, 0, w, h];
+}
+
+// Done: the clock is set on the moment the picture was taken.
+function camSynced(at, f, typed = false) {
+  const s = rec.session;
+  closeCam();
+  applySync(at, f);
+  buzz([30, 60, 30]);
+  if (!typed) warn(t('cam_synced', { tc: formatTC(f, s.rate) }));
+}
+
+// Live camera: reads the frame continuously and syncs by itself once the reading is sure
+// (two treatments agree, or two pictures agree with the time between them).
+async function scanLoop() {
+  const id = ++cam.scan;
+  const v = $('camVideo');
+  const grab = document.createElement('canvas');
+  const live = () => id === cam.scan && cam.stream && !cam.shot && rec;
+  try { await getOCR(); } catch (_) { if (live()) camMsg('cam_no_ocr'); return; }
+  const tol = rec ? Math.round(rateOf(rec.session.rate).nominal / 2) : 12;
+  while (live()) {
+    if (!v.videoWidth) { await new Promise((r) => setTimeout(r, 150)); continue; }
+    const at = nowS();
+    const [x, y, w, h] = guideBox(v.videoWidth, v.videoHeight);
+    grab.width = Math.round(w); grab.height = Math.round(h);
+    grab.getContext('2d').drawImage(v, x, y, w, h, 0, 0, grab.width, grab.height);
+    let r = null;
+    try { r = await readBand(grab, [0, 0, grab.width, grab.height], rec.session.rate, camExpected(at), live, true); } catch (_) { /* next frame */ }
+    if (!live()) return;
+    if (!r) continue;
+    const fps = rateOf(rec.session.rate).fps;
+    const prev = cam.hist.find((p) => Math.abs((r.f - p.f) - (at - p.at) * fps) <= tol);
+    if (r.sure || prev) { camSynced(at, r.f); return; }
+    cam.hist.push({ at, f: r.f });
+    if (cam.hist.length > 6) cam.hist.shift();
+    camMsg('cam_almost', { tc: formatTC(r.f, rec.session.rate) });
+  }
+}
+
 function showShot(src, w, h, at, approx) {
   const c = $('camShot');
   c.width = w; c.height = h;
@@ -1089,22 +1186,37 @@ function showShot(src, w, h, at, approx) {
   c.style.transform = '';
   $('cam').classList.add('shot');
   if (approx) warn(t('cam_approx'));
-  runOCR(autoBoxes(w, h));
+  readShot(approx ? null : guideBox(w, h));
 }
 
-async function runOCR(boxes) {
+// A still photo: the viewfinder frame first, then the whole photo. Sure → synced at once.
+async function readShot(box) {
   const job = ++cam.job;
   const s = rec.session;
+  const c = $('camShot');
+  const cur = () => job === cam.job;
   camMsg('cam_reading');
   try {
-    const f = await readTC($('camShot'), boxes, s.rate, camExpected(cam.at));
-    if (job !== cam.job) return;
-    if (f === null) { camMsg('cam_unread'); return; }
-    $('camTC').value = formatTC(f, s.rate);
-    camMsg('cam_read');
+    const exp = camExpected(cam.at);
+    let r = box ? await readBand(c, box, s.rate, exp, cur) : null;
+    if (cur() && !(r && r.sure)) {
+      const f = await readTC(c, autoBoxes(c.width, c.height), s.rate, exp, cur);
+      if (f !== null && r && Math.abs(f - r.f) <= Math.round(rateOf(s.rate).nominal / 2)) r = { f: r.f, sure: true };
+      else if (f !== null && !r) r = { f, sure: false };
+    }
+    if (!cur()) return;
+    showRead(r);
   } catch (_) {
-    if (job === cam.job) camMsg('cam_no_ocr');
+    if (cur()) camMsg('cam_no_ocr');
   }
+}
+
+function showRead(r) {
+  const s = rec.session;
+  if (!r) { camMsg('cam_unread'); return; }
+  if (r.sure) { camSynced(cam.at, r.f); return; }
+  $('camTC').value = formatTC(r.f, s.rate);
+  camMsg('cam_read');
 }
 
 function snap() {
@@ -1126,25 +1238,28 @@ function initCam() {
     if (!rec || !cam.shot) return;
     const f = parseTC(fullTC($('camTC').value), rec.session.rate);
     if (f === null || !/\d/.test($('camTC').value)) { camMsg('cam_need_tc'); $('camTC').focus(); return; }
-    const at = cam.at;
-    closeCam();
-    applySync(at, f);
+    camSynced(cam.at, f, true);
   });
   // Tap the TC on the photo: zoom in there and read that part again.
-  $('camShot').addEventListener('click', (e) => {
+  $('camShot').addEventListener('click', async (e) => {
     const c = $('camShot');
     if (cam.zoom) { cam.zoom = false; c.style.transform = ''; return; }
     const r = c.getBoundingClientRect();
-    const k = Math.min(r.width / c.width, r.height / c.height);
+    const k = Math.max(r.width / c.width, r.height / c.height);
     const ox = (r.width - c.width * k) / 2, oy = (r.height - c.height * k) / 2;
     const x = (e.clientX - r.left - ox) / k, y = (e.clientY - r.top - oy) / k;
     if (x < 0 || y < 0 || x > c.width || y > c.height) return;
     cam.zoom = true;
     c.style.transformOrigin = `${e.clientX - r.left}px ${e.clientY - r.top}px`;
     c.style.transform = 'scale(3)';
-    const bw = c.width / 2.5, bh = c.height / 4;
+    const bw = c.width * 0.5, bh = Math.min(c.height, bw / 3);
     const bx = Math.max(0, Math.min(c.width - bw, x - bw / 2)), by = Math.max(0, Math.min(c.height - bh, y - bh / 2));
-    runOCR([[bx, by, bw, bh]]);
+    const job = ++cam.job;
+    camMsg('cam_reading');
+    try {
+      const res = await readBand(c, [bx, by, bw, bh], rec.session.rate, camExpected(cam.at), () => job === cam.job);
+      if (job === cam.job) showRead(res);
+    } catch (_) { if (job === cam.job) camMsg('cam_no_ocr'); }
   });
   // No live camera (old browser): the phone's own camera app. The file's date is the moment of the shot.
   $('camFile').addEventListener('change', () => {
@@ -1186,4 +1301,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, readTC, autoBoxes, getOCR, applySync };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, readTC, readBand, autoBoxes, ocrCanvas, getOCR, applySync };

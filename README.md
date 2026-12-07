@@ -10,7 +10,7 @@ Web app (PWA) pour taper des notes pendant un screening, avec un timecode par no
 1. Saisir le **TC de synchro** (un TC visible à l'image) et le fps du projet, puis **START SCREENING** (en haut de l'écran).
 2. Toucher **SYNC** quand ce TC apparaît à l'image : le TC se met à défiler.
 3. L'écran est noir et sombre (luminosité réglée sur l'écran d'accueil). En haut : le TC, **RESYNC** dessous (nouvelle synchro sur un TC visible à l'image), **stop** à droite (maintenir 1,5 s).
-   **Synchro par photo** (en attente de synchro ou dans RESYNC) : photo de l'écran quand un TC est visible ; l'app lit le TC (Tesseract.js, fichiers dans `ocr/`, gardés hors ligne) et cale l'horloge sur l'instant de la photo. Le TC lu se vérifie et se corrige avant SYNC.
+   **Synchro par photo** (en attente de synchro ou dans RESYNC) : le TC dans le cadre de visée ; l'app lit l'image de la caméra en continu (Tesseract.js, fichiers dans `ocr/`, gardés hors ligne) et synchronise seule quand la lecture est sûre (deux traitements d'image d'accord, ou deux images d'accord avec le temps écoulé). Sinon : déclencheur, puis TC à vérifier ou taper avant SYNC.
 4. Champ de note + 2 pages de 16 raccourcis (boutons 1 / 2) + clavier. La note prend le TC du premier caractère ou raccourci, et se valide avec Entrée (ou ✓). Appui de 2 s sur une case pour la modifier.
 
 Le TC suit l'horloge du téléphone : il reste juste si l'écran se verrouille, et un screening interrompu peut être repris en rouvrant l'app.
