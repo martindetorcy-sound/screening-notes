@@ -128,16 +128,22 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #cancelWait { display: none; }
 #live.resyncing #cancelWait { display: block; }
 #resyncPhoto { width: 100%; margin-top: 14px; }
-#cam { position: absolute; inset: 0; z-index: 6; background: #000; display: none; flex-direction: column; padding: max(10px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)); gap: 10px; }
+#cam { position: absolute; inset: 0; z-index: 6; background: #000; display: none; flex-direction: column; justify-content: center; padding: max(10px, env(safe-area-inset-top)) 12px max(14px, env(safe-area-inset-bottom)); gap: 14px; }
 #cam.on { display: flex; }
-#camView { flex: 1; min-height: 0; position: relative; overflow: hidden; border-radius: 10px; background: #111; opacity: max(.7, calc(var(--dim) + .25)); }
+#camView { flex: none; width: 100%; aspect-ratio: 16 / 9; max-height: 62vh; position: relative; overflow: hidden; border-radius: 10px; background: #111; opacity: max(.7, calc(var(--dim) + .25)); }
 #camVideo, #camShot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-#camGuide { position: absolute; left: 7%; right: 7%; top: 50%; aspect-ratio: 4 / 1; transform: translateY(-50%); border: 2px solid rgba(255,255,255,.85); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; }
+#camVideo { transform-origin: 50% 50%; }
+#camGuide { position: absolute; left: 12%; right: 12%; top: 50%; aspect-ratio: 4 / 1; transform: translateY(-50%); border: 2px solid rgba(255,255,255,.85); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; }
 #cam.shot #camGuide { display: none; }
 #camShot { display: none; transition: transform .2s; }
 #cam.shot #camShot { display: block; }
 #cam.shot #camVideo { display: none; }
 #camMsg { flex: none; min-height: 18px; text-align: center; color: #999; font-size: 14px; line-height: 1.35; opacity: calc(var(--dim) + .2); }
+#camZoomRow { display: flex; align-items: center; gap: 10px; opacity: calc(var(--dim) + .25); }
+#cam.shot #camZoomRow { display: none; }
+#camZoom { flex: 1; accent-color: #bbb; }
+#camZoomVal { flex: none; width: 44px; text-align: right; color: #bbb; font-size: 15px; font-variant-numeric: tabular-nums; }
+#camZoomRow button { flex: none; width: 40px; height: 36px; border-radius: 9px; border: 1px solid #444; background: #111; color: #bbb; font-size: 20px; }
 .camrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .camrow > * { flex: 1; }
 #camShoot { opacity: calc(var(--dim) + .2); }
@@ -283,6 +289,12 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
   </div>
   <div id="cam">
     <div id="camView"><video id="camVideo" playsinline muted autoplay></video><canvas id="camShot"></canvas><div id="camGuide"></div></div>
+    <div id="camZoomRow">
+      <button id="camZoomOut" type="button" aria-label="Zoom -">−</button>
+      <input id="camZoom" type="range" min="1" max="10" step="0.1" value="1" aria-label="Zoom">
+      <button id="camZoomIn" type="button" aria-label="Zoom +">+</button>
+      <span id="camZoomVal">1×</span>
+    </div>
     <div id="camMsg"></div>
     <div id="camShoot" class="camrow">
       <button id="camCancel" class="btn" type="button" data-i18n="cancel">Annuler</button>

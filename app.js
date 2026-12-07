@@ -565,9 +565,9 @@ function commitNote() {
 
 function initLive() {
   for (const ev of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart']) {
-    $('live').addEventListener(ev, (e) => { if (e.target !== $('noteInput') && e.target !== $('resyncTC') && e.target !== $('camTC')) e.preventDefault(); });
+    $('live').addEventListener(ev, (e) => { if (e.target !== $('noteInput') && e.target !== $('resyncTC') && e.target !== $('camTC') && e.target !== $('camZoom')) e.preventDefault(); });
   }
-  $('live').addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+  $('live').addEventListener('touchmove', (e) => { if (e.target !== $('camZoom')) e.preventDefault(); }, { passive: false });
 
   // Waiting for the sync: a tap anywhere is SYNC.
   $('zone').addEventListener('pointerdown', (e) => {
@@ -1078,7 +1078,7 @@ function autoBoxes(W, H) {
   return [[0, 0, W, H], ...rel.map(([x, y, w, h]) => [x * W, y * H, w * W, h * H])];
 }
 
-const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false, scan: 0, hist: [] };
+const cam = { stream: null, at: 0, shot: false, job: 0, zoom: false, scan: 0, hist: [], dz: 1, hwMax: 1 };
 
 function camMsg(key, vars) { $('camMsg').textContent = key ? t(key, vars) : ''; }
 
@@ -1105,10 +1105,14 @@ async function startCamStream() {
   camMsg('cam_hint');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('camFile').click(); return; }
   try {
-    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    cam.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 } } });
     const v = $('camVideo');
     v.srcObject = cam.stream;
     await v.play().catch(() => {});
+    const track = cam.stream.getVideoTracks()[0];
+    const caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    cam.hwMax = caps.zoom && caps.zoom.max > 1 ? caps.zoom.max : 1;
+    setZoom(+ls('camZoom', '1'));
     scanLoop();
   } catch (e) {
     camMsg('cam_denied');
@@ -1130,12 +1134,31 @@ function closeCam() {
   if (rec && rec.phase === 'live') focusNote();
 }
 
-// The viewfinder frame, in the picture's own pixels (video and photo are shown "cover" in #camView).
-function guideBox(w, h) {
+// Zoom: the camera's own zoom when the phone offers it, then digital zoom (the picture is cropped).
+function setZoom(z) {
+  z = Math.max(1, Math.min(10, Math.round(z * 10) / 10 || 1));
+  lsSet('camZoom', z);
+  $('camZoom').value = z;
+  $('camZoomVal').textContent = (z < 10 && z % 1 ? z.toFixed(1) : z) + '×';
+  const hw = Math.min(z, cam.hwMax);
+  cam.dz = z / hw;
+  $('camVideo').style.transform = cam.dz > 1 ? `scale(${cam.dz})` : '';
+  const track = cam.stream && cam.stream.getVideoTracks()[0];
+  if (track && cam.hwMax > 1) track.applyConstraints({ advanced: [{ zoom: hw }] }).catch(() => {});
+  cam.hist = [];
+}
+
+// What the screen shows of the picture, in the picture's own pixels ("cover" plus digital zoom).
+function viewMap(w, h, dz = 1) {
   const view = $('camView').getBoundingClientRect();
+  const k = Math.max(view.width / w, view.height / h) * dz;
+  return { view, k, ox: (view.width - w * k) / 2, oy: (view.height - h * k) / 2 };
+}
+
+// The viewfinder frame, in the picture's own pixels.
+function guideBox(w, h, dz = 1) {
   const g = $('camGuide').getBoundingClientRect();
-  const k = Math.max(view.width / w, view.height / h);
-  const ox = (view.width - w * k) / 2, oy = (view.height - h * k) / 2;
+  const { view, k, ox, oy } = viewMap(w, h, dz);
   let x = (g.left - view.left - ox) / k, y = (g.top - view.top - oy) / k, bw = g.width / k, bh = g.height / k;
   x = Math.max(0, x); y = Math.max(0, y); bw = Math.min(w - x, bw); bh = Math.min(h - y, bh);
   return bw > 20 && bh > 10 ? [x, y, bw, bh] : [0, 0, w, h];
@@ -1162,7 +1185,7 @@ async function scanLoop() {
   while (live()) {
     if (!v.videoWidth) { await new Promise((r) => setTimeout(r, 150)); continue; }
     const at = nowS();
-    const [x, y, w, h] = guideBox(v.videoWidth, v.videoHeight);
+    const [x, y, w, h] = guideBox(v.videoWidth, v.videoHeight, cam.dz);
     grab.width = Math.round(w); grab.height = Math.round(h);
     grab.getContext('2d').drawImage(v, x, y, w, h, 0, 0, grab.width, grab.height);
     let r = null;
@@ -1224,13 +1247,34 @@ function snap() {
   if (!cam.stream || !v.videoWidth) return;
   const at = nowS();
   buzz(20);
-  showShot(v, v.videoWidth, v.videoHeight, at, false);
+  // Keeps only what was on screen (digital zoom).
+  const { view, k, ox, oy } = viewMap(v.videoWidth, v.videoHeight, cam.dz);
+  const x = Math.max(0, -ox / k), y = Math.max(0, -oy / k);
+  const w = Math.min(v.videoWidth - x, view.width / k), h = Math.min(v.videoHeight - y, view.height / k);
+  const c = document.createElement('canvas');
+  c.width = Math.round(w); c.height = Math.round(h);
+  c.getContext('2d').drawImage(v, x, y, w, h, 0, 0, c.width, c.height);
+  showShot(c, c.width, c.height, at, false);
   stopCamStream();
 }
 
 function initCam() {
   attachTCMask($('camTC'));
   $('camSnap').addEventListener('click', snap);
+  $('camZoom').addEventListener('input', () => setZoom(+$('camZoom').value));
+  $('camZoomIn').addEventListener('click', () => setZoom(+$('camZoom').value * 1.5));
+  $('camZoomOut').addEventListener('click', () => setZoom(+$('camZoom').value / 1.5));
+  // Pinch on the picture also zooms.
+  let pinch = null;
+  $('camView').addEventListener('touchstart', (e) => {
+    if (e.touches.length === 2) pinch = { d: Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY), z: +$('camZoom').value };
+  }, { passive: true });
+  $('camView').addEventListener('touchmove', (e) => {
+    if (!pinch || e.touches.length !== 2 || cam.shot) return;
+    const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+    setZoom(pinch.z * d / pinch.d);
+  }, { passive: true });
+  $('camView').addEventListener('touchend', () => { pinch = null; }, { passive: true });
   $('camCancel').addEventListener('click', closeCam);
   $('camCancel2').addEventListener('click', closeCam);
   $('camRetake').addEventListener('click', () => startCamStream());
