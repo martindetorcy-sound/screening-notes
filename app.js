@@ -996,8 +996,8 @@ function tcCandidates(text, rate) {
 
 // Prepares a part of the photo for reading: enlarged, grey, contrast stretched, text dark on light.
 // mode 'white': keeps only near-white pixels bright (burnt-in TCs are white or grey, the picture is coloured).
-function ocrCanvas(src, sx, sy, sw, sh, mode, angle = 0) {
-  const k = Math.max(0.5, Math.min(3, 1600 / sw));
+function ocrCanvas(src, sx, sy, sw, sh, mode, angle = 0, maxW = 1600) {
+  const k = Math.max(0.5, Math.min(3, maxW / sw));
   const c = document.createElement('canvas');
   c.width = Math.round(sw * k); c.height = Math.round(sh * k);
   const g = c.getContext('2d', { willReadFrequently: true });
@@ -1011,10 +1011,22 @@ function ocrCanvas(src, sx, sy, sw, sh, mode, angle = 0) {
   g.setTransform(1, 0, 0, 1, 0, 0);
   const img = g.getImageData(0, 0, c.width, c.height); const p = img.data;
   const n = p.length / 4, v = new Float32Array(n), hist = new Uint32Array(256);
+  const bright = mode === 'led' || mode === 'max';
   for (let i = 0, j = 0; j < n; i += 4, j++) {
-    const y = mode === 'white' ? Math.min(p[i], p[i + 1], p[i + 2]) : 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
-    v[j] = y; hist[y | 0]++;
+    // white: only near-white pixels stay bright. led/max: any bright colour (green, red, amber LEDs).
+    const y = mode === 'white' ? Math.min(p[i], p[i + 1], p[i + 2]) : bright ? Math.max(p[i], p[i + 1], p[i + 2]) : 0.299 * p[i] + 0.587 * p[i + 1] + 0.114 * p[i + 2];
+    v[j] = y;
   }
+  // LED displays: the dots of each digit are melted together, then cut black/white.
+  if (mode === 'led') {
+    boxBlur(v, c.width, c.height, Math.max(1, Math.round(c.height / 70)));
+    boxBlur(v, c.width, c.height, Math.max(1, Math.round(c.height / 70)));
+    const th = otsu(v);
+    for (let i = 0, j = 0; j < n; i += 4, j++) { const y = v[j] > th ? 0 : 255; p[i] = p[i + 1] = p[i + 2] = y; }
+    g.putImageData(img, 0, 0);
+    return c;
+  }
+  for (let j = 0; j < n; j++) hist[Math.max(0, Math.min(255, v[j])) | 0]++;
   // 1 % / 99.5 % levels → 0..255
   let lo = 0, hi = 255, acc = 0;
   for (; lo < 255 && (acc += hist[lo]) < n * 0.01; lo++);
@@ -1029,6 +1041,63 @@ function ocrCanvas(src, sx, sy, sw, sh, mode, angle = 0) {
   }
   g.putImageData(img, 0, 0);
   return c;
+}
+
+function boxBlur(v, w, h, r) {
+  const tmp = new Float32Array(v.length);
+  for (let y = 0; y < h; y++) {
+    let acc = 0; const row = y * w;
+    for (let x = -r; x <= r; x++) acc += v[row + Math.max(0, Math.min(w - 1, x))];
+    for (let x = 0; x < w; x++) {
+      tmp[row + x] = acc / (2 * r + 1);
+      acc += v[row + Math.min(w - 1, x + r + 1)] - v[row + Math.max(0, x - r)];
+    }
+  }
+  for (let x = 0; x < w; x++) {
+    let acc = 0;
+    for (let y = -r; y <= r; y++) acc += tmp[Math.max(0, Math.min(h - 1, y)) * w + x];
+    for (let y = 0; y < h; y++) {
+      v[y * w + x] = acc / (2 * r + 1);
+      acc += tmp[Math.min(h - 1, y + r + 1) * w + x] - tmp[Math.max(0, y - r) * w + x];
+    }
+  }
+}
+function otsu(v) {
+  const hist = new Float64Array(256);
+  for (let i = 0; i < v.length; i++) hist[Math.max(0, Math.min(255, v[i])) | 0]++;
+  let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sb = 0, wb = 0, best = 0, th = 128;
+  for (let i = 0; i < 256; i++) {
+    wb += hist[i]; if (!wb) continue;
+    const wf = v.length - wb; if (!wf) break;
+    sb += i * hist[i];
+    const mb = sb / wb, mf = (sum - sb) / wf, between = wb * wf * (mb - mf) * (mb - mf);
+    if (between > best) { best = between; th = i; }
+  }
+  return th;
+}
+
+// HH:MM:SS only, as TC seconds (the frames move too fast to be read on a photo of a display).
+function secCandidates(text) {
+  const out = [];
+  const add = (h, m, s) => { if (+h < 24 && +m < 60 && +s < 60) { const v = (+h * 60 + +m) * 60 + +s; if (!out.includes(v)) out.push(v); } };
+  const lines = String(text).split(/\n/).map((l) => l.replace(/\s*([:;.])\s*/g, '$1').replace(/\s+/g, ' ').trim());
+  for (const d of lines) for (const m of d.matchAll(/(?=(?:^|\D)(\d\d)[:;.](\d\d)[:;.](\d\d))/g)) add(m[1], m[2], m[3]);
+  if (!out.length) for (const d of lines) { const m = d.match(/^\D{0,2}(\d\d)[:;. ]?(\d\d)[:;. ]?(\d\d)/); if (m) add(m[1], m[2], m[3]); }
+  return out;
+}
+
+async function readSecs(src, box, isCurrent = () => true, tries = [['led', '7'], ['max', '7'], ['light', '7']]) {
+  const w = await getOCR();
+  const [sx, sy, sw, sh] = box;
+  for (const [mode, psm] of tries) {
+    if (!isCurrent()) return [];
+    await w.setParameters({ tessedit_pageseg_mode: psm });
+    const r = await w.recognize(ocrCanvas(src, sx, sy, sw, sh, mode, 0, 1000));
+    const c = secCandidates(r.data.text);
+    if (c.length) return c;
+  }
+  return [];
 }
 
 // `boxes`: parts of the picture to try in turn, [x, y, w, h] in pixels. Stops at the first TC found.
@@ -1055,7 +1124,7 @@ async function readBand(src, box, rate, expect, isCurrent = () => true, quick = 
   const [sx, sy, sw, sh] = box;
   const tol = Math.round(rateOf(rate).nominal / 2);
   const seen = [];
-  const tries = [['white', '7', 0], ['light', '7', 0], ['white', '7', -5], ['white', '7', 5], ['light', '7', -5], ['light', '7', 5],
+  const tries = [['led', '7', 0], ['max', '7', 0], ['light', '7', 0], ['white', '7', 0], ['led', '7', -5], ['led', '7', 5], ['light', '7', -5], ['light', '7', 5],
     ['white', '6', 0], ['dark', '7', 0], ['white', '11', 0], ['light', '11', 0]];
   for (const [mode, psm, angle] of quick ? tries.slice(0, 4) : tries) {
     if (!isCurrent()) return null;
@@ -1219,15 +1288,31 @@ function camSynced(at, f, typed = false) {
   if (!typed) warn(t('cam_synced', { tc: formatTC(f, s.rate) }));
 }
 
-// Live camera: reads the frame continuously and syncs by itself once two pictures agree
-// with the time between them (the TC runs during the screening).
+/* Live camera: reads HH:MM:SS on each picture, without the frames (too fast to be read on a display).
+   Each reading of second S at time t says: the TC second started between t-1 and t, i.e. the offset
+   TC - clock lies in [S - t, S + 1 - t]. Readings are voted: the offset that most readings agree on wins,
+   misreads fall out, and the window narrows each time the seconds change. Synced once at least
+   4 readings (60 % of the recent ones) over 2 different seconds agree within 0.4 s. */
+function secVote(reads) {
+  const ev = [];
+  for (const r of reads) { ev.push([r.S - r.at, 1]); ev.push([r.S + 1 - r.at, -1]); }
+  ev.sort((x, y) => x[0] - y[0] || y[1] - x[1]);
+  let n = 0, best = 0, lo = 0, hi = 0;
+  for (let i = 0; i < ev.length; i++) {
+    n += ev[i][1];
+    if (n > best) { best = n; lo = ev[i][0]; hi = ev[i + 1] ? ev[i + 1][0] : lo; }
+  }
+  const agree = reads.filter((r) => r.S - r.at <= lo + 1e-6 && r.S + 1 - r.at >= hi - 1e-6);
+  return { n: best, lo, hi, secs: new Set(agree.map((r) => r.S)).size };
+}
+
 async function scanLoop() {
   const id = ++cam.scan;
   const v = $('camVideo');
   const grab = document.createElement('canvas');
   const live = () => id === cam.scan && cam.stream && !cam.shot && rec;
   try { await getOCR(); } catch (_) { if (live()) camMsg('cam_no_ocr'); return; }
-  const tol = rec ? Math.round(rateOf(rec.session.rate).nominal / 2) : 12;
+  const reads = [];
   while (live()) {
     if (!v.videoWidth) { await new Promise((r) => setTimeout(r, 150)); continue; }
     const at = nowS();
@@ -1235,17 +1320,28 @@ async function scanLoop() {
     const [x, y, w, h] = guideBox(up.width, up.height, cam.dz);
     grab.width = Math.round(w); grab.height = Math.round(h);
     grab.getContext('2d').drawImage(up, x, y, w, h, 0, 0, grab.width, grab.height);
-    let r = null;
-    try { r = await readBand(grab, [0, 0, grab.width, grab.height], rec.session.rate, camExpected(at), live, true); } catch (_) { /* next frame */ }
+    let c = [];
+    try { c = await readSecs(grab, [0, 0, grab.width, grab.height], live); } catch (_) { /* next picture */ }
     if (!live()) return;
-    if (!r) continue;
-    const fps = rateOf(rec.session.rate).fps;
-    const prev = cam.hist.find((p) => Math.abs((r.f - p.f) - (at - p.at) * fps) <= tol);
-    // Two pictures must agree with the time between them: a misread (or an upside-down picture) does not.
-    if (prev) { camSynced(at, r.f); return; }
-    cam.hist.push({ at, f: r.f });
-    if (cam.hist.length > 6) cam.hist.shift();
-    camMsg('cam_almost', { tc: formatTC(r.f, rec.session.rate) });
+    if (!c.length) continue;
+    // Several numbers read: the one that fits the readings so far.
+    let S = c[0];
+    if (reads.length) {
+      const vote = secVote(reads);
+      const off = (vote.lo + vote.hi) / 2;
+      S = c.reduce((b, x) => (Math.abs(x - at - off) < Math.abs(b - at - off) ? x : b), c[0]);
+    }
+    reads.push({ at, S });
+    while (reads.length > 16 || (reads.length && at - reads[0].at > 20)) reads.shift();
+    const vote = secVote(reads);
+    const rate = rec.session.rate;
+    const nom = rateOf(rate).nominal;
+    if (vote.n >= 4 && vote.secs >= 2 && vote.n >= reads.length * 0.6 && vote.hi - vote.lo <= 0.4) {
+      const tcSec = (vote.lo + vote.hi) / 2 + at;
+      camSynced(at, Math.round(tcSec * nom));
+      return;
+    }
+    camMsg('cam_almost', { tc: formatTC(S * nom, rate).slice(0, 8) });
   }
 }
 
@@ -1400,4 +1496,4 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, secCandidates, readSecs, secVote, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync };
