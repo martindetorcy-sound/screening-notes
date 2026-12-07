@@ -92,8 +92,30 @@ function applyLang() {
   if (cur) renderSession();
 }
 function applyDim() { document.documentElement.style.setProperty('--dim', $('dim').value); }
+// TC fields show the ":" while typing (0100 → 01:00) and read left to right:
+// what is not typed counts as 00 (01:00 → 01:00:00:00).
+const tcDigits = (v) => String(v || '').replace(/\D/g, '').slice(0, 8);
+const maskTC = (d) => (d.match(/.{1,2}/g) || []).join(':');
+const fullTC = (v) => { const d = tcDigits(v); return d ? maskTC(d.padEnd(8, '0')) : ''; };
+function attachTCMask(input) {
+  let prev = tcDigits(input.value);
+  let fresh = false; // the first digit typed after focusing replaces the whole TC
+  input.addEventListener('focus', () => { fresh = true; setTimeout(() => { if (fresh) try { input.select(); } catch (_) { /* ignore */ } }, 0); });
+  input.addEventListener('input', (e) => {
+    let d = tcDigits(input.value);
+    if (fresh && e.inputType && e.inputType.startsWith('insert') && e.data) d = tcDigits(e.data);
+    fresh = false;
+    // Backspace on a ":" removes the digit before it.
+    if (e.inputType && e.inputType.startsWith('delete') && d.length === prev.length && d.length) d = d.slice(0, -1);
+    input.value = maskTC(d);
+    prev = d;
+    try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) { /* ignore */ }
+  });
+  input.addEventListener('blur', () => { prev = tcDigits(input.value); });
+}
+
 function normalizeTCField(input) {
-  const f = parseTC(input.value, settings.rate);
+  const f = parseTC(fullTC(input.value), settings.rate);
   if (f !== null) {
     input.value = formatTC(f, settings.rate);
     if (input.id === 'syncTC') lsSet('syncTC', input.value);
@@ -610,13 +632,13 @@ function initLive() {
     const last = s.syncs[s.syncs.length - 1];
     $('resyncTC').value = formatTC(last ? last.frames : parseTC(s.syncTC, s.rate) || 0, s.rate);
     $('resync').classList.add('on');
-    try { $('resyncTC').focus(); $('resyncTC').select(); } catch (_) { /* ignore */ }
+    try { $('resyncTC').focus(); } catch (_) { /* ignore */ }
   });
   $('resyncCancel').onclick = () => { $('resync').classList.remove('on'); focusNote(); };
   $('resyncGo').onclick = () => {
     if (!rec) return;
     const s = rec.session;
-    const f = parseTC($('resyncTC').value, s.rate);
+    const f = parseTC(fullTC($('resyncTC').value), s.rate);
     if (f === null) { $('resyncTC').focus(); return; }
     try { $('resyncTC').blur(); } catch (_) { /* ignore */ }
     rec.pending = f;
@@ -870,6 +892,8 @@ async function clearOldExports() {
   } catch (_) { /* nothing to clear */ }
 }
 
+attachTCMask($('syncTC'));
+attachTCMask($('resyncTC'));
 initSettings();
 initUser();
 initLive();

@@ -167,7 +167,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <p id="setupErr" class="err" role="alert" style="margin-bottom:12px"></p>
 
     <label class="f"><span data-i18n="tc_sync">TC de synchro (un TC visible à l’image)</span>
-      <input id="syncTC" type="text" inputmode="numeric" autocomplete="off" value="01:00:00:00">
+      <input id="syncTC" type="text" inputmode="numeric" autocomplete="off" value="01:00:00:00" placeholder="HH:MM:SS:II">
     </label>
 
     <label class="f"><span data-i18n="fps">Fps du projet</span>
@@ -243,7 +243,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
   <div id="resync">
     <div class="box">
       <label class="f"><span data-i18n="resync_label">Nouvelle synchro. TC à attendre à l’image :</span>
-        <input id="resyncTC" type="text" inputmode="numeric" autocomplete="off">
+        <input id="resyncTC" type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS:II">
       </label>
       <div class="row">
         <button id="resyncCancel" class="btn" type="button" data-i18n="cancel">Annuler</button>
