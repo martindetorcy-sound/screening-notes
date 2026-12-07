@@ -4,6 +4,7 @@
 const S = {
   fr: {
     manual: 'Manuel d’utilisation',
+    start_photo: '📷 START + synchro par photo',
     start_hint: 'Ensuite, touche SYNC au moment où le TC de synchro apparaît à l’image.',
     user_name: 'Ton nom',
     user_name_ph: 'ex. Martin',
@@ -91,6 +92,7 @@ const S = {
 
   en: {
     manual: 'User guide',
+    start_photo: '📷 START + sync from a photo',
     start_hint: 'Then tap SYNC when the sync TC shows in the picture.',
     user_name: 'Your name',
     user_name_ph: 'e.g. Martin',
@@ -178,6 +180,7 @@ const S = {
 
   es: {
     manual: 'Manual de uso',
+    start_photo: '📷 START + sincro por foto',
     start_hint: 'Después, toca SYNC cuando el TC de sincro aparezca en la imagen.',
     user_name: 'Tu nombre',
     user_name_ph: 'p. ej. Martin',

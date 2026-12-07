@@ -1178,6 +1178,7 @@ initBulk();
 initCam();
 setTimeout(prefetchOCR, 6000);
 $('recBtn').onclick = () => startScreening();
+$('recPhotoBtn').onclick = async () => { await startScreening(); if (rec && rec.phase === 'wait') openCam(); };
 renderSessions();
 offerResume();
 clearOldExports();
