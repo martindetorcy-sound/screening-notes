@@ -1,5 +1,5 @@
 // Offline cache for Sync Check. Bump VERSION on every release.
-const VERSION = 'sc-v2';
+const VERSION = 'sc-v3';
 const SHELL = ['./', 'index.html', 'app.js', 'analyze.js', 'i18n.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', (e) => {

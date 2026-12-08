@@ -1,6 +1,7 @@
 // Interface texts in French, English and Spanish. t('key', {var}).
 const S = {
   fr: {
+    back_notes: '‹ Screening Notes',
     tagline: 'Filme un pop (flash + bip) : l’app mesure le décalage entre l’image et le son.',
     calib_state: 'Calibration du téléphone',
     calib_none: 'Pas encore calibré. Les mesures incluent le décalage propre du téléphone.',
@@ -45,6 +46,7 @@ const S = {
     chart_hint: 'Blanc : lumière de l’image · rouge : niveau du son · traits : débuts détectés',
   },
   en: {
+    back_notes: '‹ Screening Notes',
     tagline: 'Film a sync pop (flash + beep): the app measures the offset between picture and sound.',
     calib_state: 'Phone calibration',
     calib_none: 'Not calibrated yet. Measurements include the phone’s own offset.',
@@ -89,6 +91,7 @@ const S = {
     chart_hint: 'White: picture light · red: sound level · lines: detected starts',
   },
   es: {
+    back_notes: '‹ Screening Notes',
     tagline: 'Filma un pop (flash + bip): la app mide el desfase entre imagen y sonido.',
     calib_state: 'Calibración del teléfono',
     calib_none: 'Aún sin calibrar. Las medidas incluyen el desfase propio del teléfono.',

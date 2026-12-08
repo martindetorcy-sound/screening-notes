@@ -4,6 +4,7 @@
 const S = {
   fr: {
     manual: 'Manuel d’utilisation',
+    sync_check: '🔊 Sync Check : vérifier la synchro image/son',
     start_photo: '📷 START + synchro par photo',
     start_hint: 'Ensuite, touche SYNC au moment où le TC de synchro apparaît à l’image.',
     user_name: 'Ton nom',
@@ -98,6 +99,7 @@ const S = {
 
   en: {
     manual: 'User guide',
+    sync_check: '🔊 Sync Check: check picture/sound sync',
     start_photo: '📷 START + sync from a photo',
     start_hint: 'Then tap SYNC when the sync TC shows in the picture.',
     user_name: 'Your name',
@@ -192,6 +194,7 @@ const S = {
 
   es: {
     manual: 'Manual de uso',
+    sync_check: '🔊 Sync Check: verificar la sincro imagen/sonido',
     start_photo: '📷 START + sincro por foto',
     start_hint: 'Después, toca SYNC cuando el TC de sincro aparezca en la imagen.',
     user_name: 'Tu nombre',

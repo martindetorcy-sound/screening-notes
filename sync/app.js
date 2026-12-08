@@ -127,9 +127,17 @@ async function onCalib(input) {
 }
 
 function init() {
-  setLang(lsGet('lang', guessLang()));
-  for (const b of $('langSeg').querySelectorAll('button')) b.onclick = () => { setLang(b.dataset.lang); lsSet('lang', b.dataset.lang); applyLang(); };
-  $('fps').value = lsGet('fps', '24');
+  // Same language and project fps as Screening Notes (same app, same storage).
+  const notes = (k) => { try { return localStorage.getItem('sn.' + k); } catch { return null; } };
+  setLang(notes('lang') || lsGet('lang', guessLang()));
+  for (const b of $('langSeg').querySelectorAll('button')) b.onclick = () => {
+    setLang(b.dataset.lang); lsSet('lang', b.dataset.lang);
+    try { localStorage.setItem('sn.lang', b.dataset.lang); } catch {}
+    applyLang();
+  };
+  const fpsOk = (v) => [...$('fps').options].some((o) => o.value === v);
+  const notesRate = notes('rate');
+  $('fps').value = lsGet('fps', fpsOk(notesRate) ? notesRate : '24');
   $('dist').value = lsGet('dist', 0);
   $('fps').onchange = () => { lsSet('fps', $('fps').value); if (lastMeasure) showMeasure(lastMeasure); };
   $('dist').oninput = () => { lsSet('dist', $('dist').value); if (lastMeasure) showMeasure(lastMeasure); };

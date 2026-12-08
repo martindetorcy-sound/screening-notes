@@ -1,8 +1,10 @@
 // Offline cache for the app shell. Bump VERSION on every release.
-const VERSION = 'sn-v32';
+const VERSION = 'sn-v33';
 const SHELL = [
   './', 'index.html', 'app.js', 'tc.js', 'i18n.js', 'clean.js', 'manifest.webmanifest', 'keepawake.mp4',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
+  // Sync Check, opened from the home screen: available offline from the first install.
+  'sync/', 'sync/index.html', 'sync/app.js', 'sync/analyze.js', 'sync/i18n.js',
 ];
 
 self.addEventListener('install', (e) => {
