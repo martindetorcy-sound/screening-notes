@@ -3,6 +3,15 @@
 
 const S = {
   fr: {
+    host_connecting: 'Connexion au Mac…',
+    host_name: 'Séance « {name} »',
+    host_play: '▶ lecture',
+    host_stop: '■ arrêt',
+    host_no_tc: 'pas encore de TC',
+    host_delay: 'wifi {ms} ms',
+    host_lost: 'Mac déconnecté : le TC continue sur l’horloge du téléphone.',
+    host_wait: 'En attente du TC du Mac…',
+    host_hint: 'Le TC suit le Mac : pas de synchro à faire.',
     manual: 'Manuel d’utilisation',
     start_photo: '📷 START + synchro par photo',
     start_hint: 'Ensuite, touche SYNC au moment où le TC de synchro apparaît à l’image.',
@@ -97,6 +106,15 @@ const S = {
   },
 
   en: {
+    host_connecting: 'Connecting to the Mac…',
+    host_name: 'Session “{name}”',
+    host_play: '▶ playing',
+    host_stop: '■ stopped',
+    host_no_tc: 'no TC yet',
+    host_delay: 'wifi {ms} ms',
+    host_lost: 'Mac disconnected: the TC keeps running on the phone’s clock.',
+    host_wait: 'Waiting for the Mac’s TC…',
+    host_hint: 'The TC follows the Mac: no sync needed.',
     manual: 'User guide',
     start_photo: '📷 START + sync from a photo',
     start_hint: 'Then tap SYNC when the sync TC shows in the picture.',
@@ -191,6 +209,15 @@ const S = {
   },
 
   es: {
+    host_connecting: 'Conectando con el Mac…',
+    host_name: 'Sesión «{name}»',
+    host_play: '▶ reproducción',
+    host_stop: '■ parado',
+    host_no_tc: 'todavía sin TC',
+    host_delay: 'wifi {ms} ms',
+    host_lost: 'Mac desconectado: el TC sigue con el reloj del teléfono.',
+    host_wait: 'Esperando el TC del Mac…',
+    host_hint: 'El TC sigue al Mac: no hace falta sincronizar.',
     manual: 'Manual de uso',
     start_photo: '📷 START + sincro por foto',
     start_hint: 'Después, toca SYNC cuando el TC de sincro aparezca en la imagen.',
