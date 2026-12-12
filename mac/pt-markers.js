@@ -168,7 +168,7 @@ function grpc(command, sessionId, body) {
 
 /* ---------------- Timecode ---------------- */
 
-var APP_RATES = { '23.976': [24, 24000 / 1001, false], '24': [24, 24, false], '25': [25, 25, false], '29.97': [30, 30000 / 1001, false], '30': [30, 30, false], '48': [48, 48, false], '50': [50, 50, false], '59.94': [60, 60000 / 1001, false], '60': [60, 60, false] };
+var APP_RATES = { '23.976': [24, 24000 / 1001, false], '24': [24, 24, false], '25': [25, 25, false], '29.97': [30, 30000 / 1001, false], '29.97df': [30, 30000 / 1001, true], '30': [30, 30, false], '48': [48, 48, false], '50': [50, 50, false], '59.94': [60, 60000 / 1001, false], '59.94df': [60, 60000 / 1001, true], '60': [60, 60, false] };
 var PT_RATES = {
   STCR_Fps23976: [24, 24000 / 1001, false], STCR_Fps24: [24, 24, false], STCR_Fps25: [25, 25, false],
   STCR_Fps2997: [30, 30000 / 1001, false], STCR_Fps2997Drop: [30, 30000 / 1001, true], SSTCRate_Fps2997Drop: [30, 30000 / 1001, true],
@@ -180,10 +180,13 @@ var PT_RATES = {
 function rateLabel(r) { return (Math.round(r[1] * 1000) / 1000) + (r[2] ? ' DF' : ''); }
 function sameRate(a, b) { return a && b && a[0] === b[0] && Math.abs(a[1] - b[1]) < 1e-6 && a[2] === b[2]; }
 
-function parseTC(tc, nominal) {
+function parseTC(tc, nominal, df) {
   var d = String(tc).replace(/[^0-9]/g, '');
   if (d.length !== 8) return null;
-  return ((+d.slice(0, 2) * 60 + +d.slice(2, 4)) * 60 + +d.slice(4, 6)) * nominal + +d.slice(6, 8);
+  var n = ((+d.slice(0, 2) * 60 + +d.slice(2, 4)) * 60 + +d.slice(4, 6)) * nominal + +d.slice(6, 8);
+  if (!df) return n;
+  var minutes = +d.slice(0, 2) * 60 + +d.slice(2, 4);
+  return n - Math.round(nominal / 15) * (minutes - Math.floor(minutes / 10));
 }
 function pad(n) { return (n < 10 ? '0' : '') + n; }
 function framesToTC(frames, rate) {
@@ -200,7 +203,7 @@ function framesToTC(frames, rate) {
 // TC from the app, expressed in the session's rate (unchanged when the rates match).
 function convertTC(tc, from, to) {
   if (!from || !to || sameRate(from, to)) return tc;
-  var seconds = parseTC(tc, from[0]) / from[1];
+  var seconds = parseTC(tc, from[0], from[2]) / from[1];
   return framesToTC(Math.round(seconds * to[1]), to);
 }
 

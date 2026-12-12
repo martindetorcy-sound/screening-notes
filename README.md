@@ -25,6 +25,14 @@ Le TC suit l'horloge du téléphone : il reste juste si l'écran se verrouille, 
 - Page **Screening Markers** (`markers/`, https://martindetorcy-sound.github.io/screening-notes/markers/) : on y dépose les CSV de chaque personne. Elle affiche toutes les notes par TC et exporte un CSV de toutes les notes, et un EDL de markers pour DaVinci Resolve (Timeline → Import → Timeline Markers from EDL).
 - App Mac **Screening Markers** (`mac/`, https://martindetorcy-sound.github.io/screening-notes/mac/) : on dépose les CSV dessus (ceux de chacun, ou le CSV de toutes les notes) avec la session Pro Tools ouverte ; elle crée un marker par note (sans couleur) qui commence par le code de la personne, via le Pro Tools Scripting SDK d'Avid (PTSL, Pro Tools 2023.3+). Aucune installation à part : JavaScript for Automation + curl, déjà présents sur macOS.
 
+## Séance avec le Mac : le TC de Pro Tools sur les téléphones (en test)
+App Mac **Screening Host** (`macapp/`, Swift) : elle lit le MTC que Pro Tools envoie sur le bus IAC du Mac et le partage aux téléphones du même wifi.
+- Télécharger : release « screening-host » du dépôt (ScreeningHost.zip), dézipper, clic droit > Ouvrir la première fois (app non notarisée).
+- Pro Tools : Setup > Peripherals > Synchronization, MTC Generator Port = IAC Driver Bus 1, et bouton MTC allumé. Le bus IAC s'active dans Configuration audio et MIDI (Gestionnaire IAC, « Le gestionnaire est en ligne »).
+- Le téléphone scanne le QR code affiché par l'app Mac : il ouvre l'app servie par le Mac (`http://<ip du Mac>:8765/`). START SCREENING suit alors le TC du Mac, sans SYNC : le TC s'arrête quand Pro Tools s'arrête et saute avec lui.
+- Le téléphone mesure l'écart entre son horloge et celle du Mac, puis fait tourner le TC lui-même (précision visée : 0,5 s ; en simulation avec un wifi qui retarde de 20 à 250 ms : 1 image). Protocole : `macapp/PROTOCOL.md`.
+- Les notes prises ainsi sont gardées sur cette adresse (pas sur celle de GitHub Pages) : exporter le CSV comme d'habitude.
+
 ## Sync Check (boîte à outils post-prod)
 App séparée dans `sync/` : https://martindetorcy-sound.github.io/screening-notes/sync/
 On filme un pop (flash + bip) avec le téléphone, l'app mesure le décalage image/son (ms et images au fps du projet) et dit SYNCHRO / LIMITE / DÉSYNCHRO.
@@ -33,4 +41,4 @@ On filme un pop (flash + bip) avec le téléphone, l'app mesure le décalage ima
 - Compensation optionnelle de la distance aux enceintes (2,9 ms/m).
 
 ## Technique
-Fichiers statiques, sans build. `app.js` (interface, notes, exports), `tc.js` (timecode), `clean.js` (texte en ASCII pour les exports), `i18n.js` (textes), `sw.js` (hors ligne).
+Fichiers statiques, sans build. `app.js` (interface, notes, exports), `seance.js` (séance tenue par le Mac), `tc.js` (timecode, y compris drop-frame), `clean.js` (texte en ASCII pour les exports), `i18n.js` (textes), `sw.js` (hors ligne).

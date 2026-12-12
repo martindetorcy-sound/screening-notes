@@ -1,4 +1,5 @@
-import { RATES, rateOf, parseTC, formatTC, tcFramesAt } from './tc.js';
+import { RATES, rateOf, parseTC, formatTC, tcFramesAt, secondsToFrames } from './tc.js';
+import { findHost, Seance } from './seance.js';
 import { t, setLang, getLang, locale, applyStatic, guessLang } from './i18n.js';
 import { ascii, fileSafe } from './clean.js';
 
@@ -199,7 +200,8 @@ let rec = null; // the screening in progress, while on the live screen
 
 async function startScreening() {
   $('setupErr').textContent = '';
-  const frames = normalizeTCField($('syncTC'));
+  let frames = normalizeTCField($('syncTC'));
+  if (frames === null && seance) frames = 0; // the Mac gives the TC
   if (frames === null) { $('setupErr').textContent = t('err_tc'); return; }
   const now = new Date();
   const session = {
@@ -215,8 +217,10 @@ async function startScreening() {
     segments: [],
     state: 'recording',
   };
+  if (seance) session.host = seance.info.name || 'Mac';
   rec = { session, phase: 'wait', pending: frames, resyncing: false, noteStart: null, nextSeg: 1, saveQueue: Promise.resolve() };
   await put('sessions', session);
+  if (seance && seance.ready) onHostState(seance.state);
   enterLive();
 }
 
@@ -452,6 +456,8 @@ function enterLive() {
     if (!rec) return;
     const s = rec.session;
     $('tc').textContent = rec.phase === 'wait' ? formatTC(rec.pending, s.rate) : formatTC(tcFramesAt(nowS(), s.syncs, s.rate), s.rate);
+    const a = rec.phase === 'live' && activeSync(nowS(), s.syncs);
+    $('tc').classList.toggle('held', !!(a && a.stop));
   };
   cancelAnimationFrame(rafId);
   tick();
@@ -467,7 +473,7 @@ function renderLive() {
   if (wait) {
     $('liveHint').textContent = '';
     const p1 = document.createElement('div');
-    p1.textContent = t('wait_sync', { tc: formatTC(rec.pending, s.rate) });
+    p1.textContent = s.host && !rec.resyncing ? t('host_wait') : t('wait_sync', { tc: formatTC(rec.pending, s.rate) });
     const p2 = document.createElement('div');
     p2.style.fontSize = '13px';
     p2.style.marginTop = '6px';
@@ -477,7 +483,7 @@ function renderLive() {
   } else {
     $('liveHint').textContent = '';
     const n = s.segments.length;
-    $('liveStatus').textContent = n ? String(n) : '';
+    $('liveStatus').textContent = (n ? String(n) : '') + (s.host && seance && !seance.connected ? ' · Mac ✕' : '');
   }
 }
 
@@ -1560,6 +1566,91 @@ function initCam() {
   });
 }
 
+/* ---------------- Session held by the Mac, on the wifi ---------------- */
+
+// Opened from the QR code on the Mac, the page is served by the Mac app, which sends the
+// player's TC (MTC from Pro Tools). The screening then follows it: no SYNC to do, the TC holds
+// when Pro Tools stops and jumps with it.
+let seance = null;
+
+function activeSync(at, syncs) {
+  let a = null;
+  for (const c of syncs) if (c.t <= at) a = c;
+  return a || syncs[0] || null;
+}
+
+// The host's TC right now, in frames of its own rate.
+function hostFramesNow() {
+  const m = seance && seance.ready ? seance.state : null;
+  if (!m || !RATES[m.rate]) return null;
+  const f = parseTC(m.tc, m.rate);
+  if (f === null) return null;
+  return m.play ? f + secondsToFrames(Math.max(0, nowS() - seance.toLocal(m.h)), m.rate) : f;
+}
+
+function onHostState(m) {
+  if (!RATES[m.rate]) return;
+  if (!rec && $('rate').value !== m.rate) { $('rate').value = m.rate; lsSet('rate', m.rate); }
+  if (!rec || !rec.session.host) return;
+  const s = rec.session;
+  let frames = parseTC(m.tc, m.rate);
+  if (frames === null) return;
+  // Started at another rate (the Mac's fps changed since): convert through real time.
+  if (m.rate !== s.rate) frames = Math.round(frames / rateOf(m.rate).fps * rateOf(s.rate).fps);
+  const at = seance.toLocal(m.h);
+  const stop = !m.play;
+  const last = activeSync(at, s.syncs);
+  if (last && !!last.stop === stop && Math.abs(tcFramesAt(at, s.syncs, s.rate) - frames) <= 1) return;
+  const p = { t: at, frames, host: true };
+  if (stop) p.stop = true;
+  s.syncs.push(p);
+  s.syncs.sort((a, b) => a.t - b.t);
+  rec.pending = frames;
+  if (rec.phase === 'wait' && !rec.resyncing) {
+    rec.phase = 'live';
+    buzz(30);
+    renderLive();
+    focusNote();
+  }
+  save();
+}
+
+function renderSeance() {
+  if (!seance) return;
+  const bar = $('hostBar');
+  bar.classList.toggle('lost', !seance.connected);
+  $('hostName').textContent = seance.connected ? t('host_name', { name: seance.info.name || 'Mac' }) : t('host_connecting');
+  const m = seance.state;
+  const info = [];
+  if (!seance.connected && m) info.push(t('host_lost'));
+  else if (seance.connected) {
+    info.push(!m ? t('host_no_tc') : m.play ? t('host_play') : t('host_stop'));
+    if (m && m.rate && RATES[m.rate]) info.push(RATES[m.rate].label + ' fps');
+    if (seance.rtt !== null) info.push(t('host_delay', { ms: Math.round(seance.rtt) }));
+  }
+  $('hostInfo').textContent = info.join(' · ');
+  if (rec) renderLive();
+}
+
+async function initSeance() {
+  const info = await findHost();
+  if (!info) return;
+  seance = new Seance(info, getUser());
+  seance.onchange = renderSeance;
+  seance.onstate = onHostState;
+  document.body.classList.add('hosted');
+  $('hostBar').hidden = false;
+  $('startHint').removeAttribute('data-i18n');
+  $('startHint').textContent = t('host_hint');
+  seance.connect();
+  renderSeance();
+  const tick = () => {
+    const f = hostFramesNow();
+    if (!rec) $('hostTC').textContent = f === null ? '--:--:--:--' : formatTC(f, seance.state.rate);
+  };
+  setInterval(tick, 100);
+}
+
 // Files left by the earlier version's audio exports.
 async function clearOldExports() {
   try {
@@ -1581,9 +1672,10 @@ $('recBtn').onclick = () => startScreening();
 $('recPhotoBtn').onclick = async () => { askTilt(); await startScreening(); if (rec && rec.phase === 'wait') openCam(); };
 renderSessions();
 offerResume();
+initSeance();
 clearOldExports();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Test hook (used by the automated browser test only).
-window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, secCandidates, readSecs, secVote, rankedModes, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync };
+window.__sn = { get rec() { return rec; }, get cur() { return cur; }, buildCSV, buildCSVText, buildText, openSession, stopScreening, tcCandidates, secCandidates, readSecs, secVote, rankedModes, readTC, readBand, autoBoxes, setRot, cam, ocrCanvas, getOCR, applySync, get seance() { return seance; } };

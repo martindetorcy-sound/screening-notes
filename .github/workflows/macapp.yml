@@ -1,0 +1,35 @@
+# Builds and tests the Mac app "Screening Host", and publishes it as the "screening-host" release.
+name: Mac app
+
+on:
+  push:
+    paths: ['macapp/**', 'app.js', 'seance.js', 'tc.js', 'i18n.js', 'index.html', '.github/workflows/macapp.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unit tests (MTC decoder, timecode, play/stop state)
+        working-directory: macapp
+        run: swift test
+      - name: Build the app
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: macapp/build-app.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ScreeningHost
+          path: macapp/build/ScreeningHost.zip
+      - name: Publish the download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete screening-host --yes --cleanup-tag || true
+          gh release create screening-host macapp/build/ScreeningHost.zip \
+            --prerelease --target "$GITHUB_SHA" --title "Screening Host (Mac), build ${{ github.run_number }}" \
+            --notes "Built from ${GITHUB_REF_NAME} @ ${GITHUB_SHA::7}. Unzip, then right-click > Open the first time (the app is not notarized)."
