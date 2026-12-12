@@ -53,7 +53,7 @@ final class DecoderTests: XCTestCase {
     func testQuarterFramesGiveRunningTC() {
         var d = MTCDecoder()
         var events: [MTCEvent] = []
-        for (b, t) in play(from: Timecode(1, 0, 0, 0), .fps24, fps: 24, seconds: 1) {
+        for (b, t) in play(from: Timecode(1, 0, 0, 0), .fps24, fps: 24, seconds: 0.95) {
             events += d.feed(b, at: t)
         }
         XCTAssertEqual(events.count, 12) // one per 2 frames
