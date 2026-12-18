@@ -192,7 +192,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #sceneIn { width: 76px; flex: none; padding: 7px 8px; font-size: 17px; font-weight: 700; text-align: center; border-radius: 9px; color: #ddd; text-transform: uppercase; }
 #slate .tk { flex: none; width: 40px; height: 38px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #bbb; font-size: 20px; touch-action: none; }
 #takeVal { flex: none; min-width: 34px; text-align: center; font-size: 19px; font-weight: 700; color: #ddd; font-variant-numeric: tabular-nums; }
-#tracksLive { margin-left: auto; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+#tracksLive { margin-left: auto; min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
 .trk { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 .trk span { flex: none; width: 26px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .segmeta { font-size: 12px; color: var(--muted); margin: -2px 0 6px; }
@@ -246,7 +246,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       </label>
     </div>
 
-    <button id="tracksSetup" class="btn" type="button" style="width:100%;margin:0 0 14px" data-i18n="tracks_btn">Pistes et lieu</button>
+    <button id="tracksSetup" class="btn" type="button" style="width:100%;margin:0 0 14px" data-i18n="tracks_btn">Décor et pistes</button>
 
     <label class="check"><input id="useGps" type="checkbox" checked> <span data-i18n="use_gps">Géolocaliser chaque note (GPS)</span></label>
     <label class="check"><input id="keepAwakeChk" type="checkbox"> <span data-i18n="keep_awake">Garder l’écran allumé</span></label>
@@ -308,7 +308,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
         <button id="takeMinus" class="tk" type="button" aria-label="Prise -">−</button>
         <span id="takeVal">1</span>
         <button id="takePlus" class="tk" type="button" aria-label="Prise +">+</button>
-        <button id="tracksLive" type="button">PISTES</button>
+        <button id="tracksLive" type="button">DÉCOR</button>
       </div>
       <form id="noteForm" autocomplete="off">
         <span id="noteTC"></span>
@@ -366,7 +366,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 <!-- Pistes et lieu -->
 <section id="tracks" class="screen">
   <div class="wrap">
-    <h1 data-i18n="tracks_title">Pistes et lieu</h1>
+    <h1 data-i18n="tracks_title">Décor et pistes</h1>
     <label class="f"><span data-i18n="place">Lieu / décor</span>
       <input id="placeIn" type="text" autocomplete="off" data-i18n-ph="place_ph" placeholder="ex. Appartement Marie, INT">
     </label>

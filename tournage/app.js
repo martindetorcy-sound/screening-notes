@@ -690,6 +690,7 @@ function renderSlate() {
   const sl = slate();
   if (document.activeElement !== $('sceneIn')) $('sceneIn').value = sl.scene;
   $('takeVal').textContent = sl.take;
+  $('tracksLive').textContent = ls('place', '') || 'DÉCOR';
 }
 function setTake(v) { lsSet('take', String(Math.max(1, v | 0))); renderSlate(); }
 function initSlate() {
