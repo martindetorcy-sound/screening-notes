@@ -87,13 +87,13 @@ function initSettings() {
   $('keepAwakeChk').checked = ls('keepAwake', '0') === '1';
   $('keepAwakeChk').onchange = () => lsSet('keepAwake', $('keepAwakeChk').checked ? '1' : '0');
   $('showTC').checked = ls('showTC', '1') === '1';
-  $('dim').value = ls('dim', '0.32');
+  $('dim').value = ls('dim2', '1'); // shooting outdoors: full brightness by default
   applyDim();
 
   rateSel.onchange = () => { lsSet('rate', rateSel.value); normalizeTCField($('syncTC')); };
   $('syncTC').onblur = () => normalizeTCField($('syncTC'));
   $('showTC').onchange = () => lsSet('showTC', $('showTC').checked ? '1' : '0');
-  $('dim').oninput = () => { lsSet('dim', $('dim').value); applyDim(); };
+  $('dim').oninput = () => { lsSet('dim2', $('dim').value); applyDim(); };
   renderKeyEditor();
   $('keyReset').onclick = () => { PAGES.forEach((p) => setKeys(p, defaultKeys(p))); renderKeyEditor(); };
 }

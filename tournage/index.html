@@ -24,7 +24,7 @@
   --accent: #d23b2f;
   --accent-soft: #3a0f0c;
   --ok: #3f9e6a;
-  --dim: 0.32; /* live-screen brightness, set from the settings slider */
+  --dim: 1; /* live-screen brightness, set from the settings slider */
 }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -263,7 +263,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <label class="check"><input id="showTC" type="checkbox" checked> <span data-i18n="show_tc">Afficher le TC pendant le screening</span></label>
 
     <label class="f" style="margin-top:14px"><span data-i18n="brightness">Luminosité de l'écran pendant le screening</span>
-      <input id="dim" type="range" min="0.12" max="0.8" step="0.02" value="0.32">
+      <input id="dim" type="range" min="0.12" max="1" step="0.02" value="1">
     </label>
     <p class="hint" data-i18n="keyboard_hint"></p>
 
