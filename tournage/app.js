@@ -950,6 +950,12 @@ function rememberTrackWords(v) {
   a.unshift(rest);
   lsSet('trackWords', JSON.stringify(a.slice(0, 80)));
 }
+// Validates the track name: closes the keyboard and the button panel.
+function doneTrack(inp) {
+  rememberTrackWords(inp.value);
+  try { inp.blur(); } catch (_) { /* ignore */ }
+  $('trkPicker').hidden = true;
+}
 function showTrackPicker(inp, lab) {
   const pk = $('trkPicker');
   pk.textContent = '';
@@ -969,6 +975,7 @@ function showTrackPicker(inp, lab) {
     });
   }
   add('✕', 'tp-clear', () => { inp.value = ''; });
+  add('✓ OK', 'tp-ok', () => doneTrack(inp));
   lab.after(pk);
   pk.hidden = false;
 }
@@ -1001,6 +1008,8 @@ function renderTracks() {
     };
     inp.onchange = () => rememberTrackWords(inp.value);
     inp.onfocus = () => showTrackPicker(inp, lab);
+    inp.enterKeyHint = 'done';
+    inp.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); doneTrack(inp); } };
     lab.append(n, inp);
     box.appendChild(lab);
   });
@@ -1011,6 +1020,8 @@ function initTracks() {
   sel.onchange = () => { lsSet('trackCount', sel.value); renderTracks(); };
   $('placeIn').addEventListener('input', () => { lsSet('place', $('placeIn').value.trim()); renderPlaces(); });
   $('placeIn').addEventListener('change', () => rememberPlace($('placeIn').value));
+  $('placeIn').enterKeyHint = 'done';
+  $('placeIn').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); rememberPlace($('placeIn').value); $('placeIn').blur(); } });
   $('tracksSetup').onclick = () => openTracks('setup');
   $('tracksDone').onclick = () => {
     rememberPlace($('placeIn').value);
