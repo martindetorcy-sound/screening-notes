@@ -123,6 +123,8 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #noteForm.active { border-color: #444; }
 #noteTC { font-size: 12px; font-variant-numeric: tabular-nums; color: #b88; white-space: nowrap; }
 #noteInput { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; padding: 11px 0; font-size: 16px; color: #bbb; -webkit-user-select: text; user-select: text; }
+#noteBack { display: none; flex: none; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid #555; background: #1a1a1a; color: #ddd; font-size: 14px; font-weight: 700; touch-action: none; }
+#noteForm.active:not(.editing) #noteBack { display: block; }
 #noteOk { flex: none; width: 40px; height: 36px; background: none; border: 0; color: #888; font-size: 18px; }
 #lastNote { flex: none; height: 16px; font-size: 12px; color: #6a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .6s; }
 #keys { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, minmax(30px, 1fr)); gap: 1px; background: #707070; border: 1px solid #707070; border-radius: 10px; overflow: hidden; }
@@ -339,6 +341,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       <form id="noteForm" autocomplete="off">
         <span id="noteTC"></span>
         <input id="noteInput" type="text" enterkeyhint="send" autocomplete="off" spellcheck="false" data-i18n-ph="note_ph" placeholder="Note…">
+        <button id="noteBack" type="button" aria-label="-5 s">−5 s</button>
         <button id="noteOk" type="submit" aria-label="OK">✓</button>
       </form>
       <div id="lastNote"></div>

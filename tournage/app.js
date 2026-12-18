@@ -643,6 +643,16 @@ function initLive() {
     if ((e.key === 'Enter' || e.keyCode === 13) && !e.isComposing) { e.preventDefault(); commitNote(); }
   });
   $('noteOk').addEventListener('pointerdown', (e) => { e.preventDefault(); commitNote(); });
+  // −5 s: the note started earlier than the first tap (each tap moves it 5 s back).
+  $('noteBack').addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (!rec || rec.noteStart == null || keyEdit) return;
+    rec.noteStart -= 5;
+    const s = rec.session;
+    $('noteTC').textContent = formatTC(tcFramesAt(rec.noteStart, s.syncs, s.rate), s.rate);
+    buzz(10);
+  });
+  $('noteBack').addEventListener('click', (e) => e.preventDefault());
   $('noteOk').addEventListener('click', (e) => e.preventDefault());
 
   holdToFire($('stopBtn'), 1500, () => stopScreening(),
