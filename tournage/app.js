@@ -877,9 +877,67 @@ function openTracks(from) {
   renderTracks();
   show('tracks');
 }
+// Décors already used (this phone): pick one to write it exactly the same way every time.
+function getPlaces() {
+  try { const a = JSON.parse(ls('places', '[]')); return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.trim()) : []; } catch (_) { return []; }
+}
+function rememberPlace(p) {
+  p = (p || '').trim();
+  if (!p) return;
+  const a = getPlaces().filter((x) => x.toLowerCase() !== p.toLowerCase());
+  a.unshift(p);
+  lsSet('places', JSON.stringify(a.slice(0, 200)));
+}
+async function renderPlaces() {
+  // Also the décors found in saved days (notes taken before this list existed).
+  try {
+    const known = new Set(getPlaces().map((x) => x.toLowerCase()));
+    const extra = [];
+    for (const s of await all('sessions')) {
+      for (const seg of s.segments || []) {
+        const p = (seg.place || '').trim();
+        if (p && !known.has(p.toLowerCase())) { known.add(p.toLowerCase()); extra.push(p); }
+      }
+    }
+    if (extra.length) lsSet('places', JSON.stringify(getPlaces().concat(extra).slice(0, 200)));
+  } catch (_) { /* list only */ }
+  const box = $('placeList');
+  box.textContent = '';
+  const q = $('placeIn').value.trim().toLowerCase();
+  const cur = ls('place', '').toLowerCase();
+  for (const p of getPlaces()) {
+    if (q && q !== cur && !p.toLowerCase().includes(q)) continue;
+    const row = document.createElement('div');
+    row.className = 'pl-row';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pl-pick' + (p.toLowerCase() === cur ? ' sel' : '');
+    b.textContent = p;
+    b.onclick = () => {
+      $('placeIn').value = p;
+      lsSet('place', p);
+      rememberPlace(p);
+      if (rec && tracksFrom === 'live') $('tracksDone').click();
+      else renderPlaces();
+    };
+    const x = document.createElement('button');
+    x.type = 'button';
+    x.className = 'pl-del';
+    x.textContent = '✕';
+    x.setAttribute('aria-label', t('delete'));
+    x.onclick = () => {
+      if (!confirm(t('forget_place', { name: p }))) return;
+      lsSet('places', JSON.stringify(getPlaces().filter((y) => y !== p)));
+      renderPlaces();
+    };
+    row.append(b, x);
+    box.appendChild(row);
+  }
+}
 function renderTracks() {
   $('trackCount').value = String(trackCount());
   $('placeIn').value = ls('place', '');
+  renderPlaces();
   const box = $('trackList');
   box.textContent = '';
   let saved = [];
@@ -909,9 +967,11 @@ function initTracks() {
   const sel = $('trackCount');
   for (let i = 1; i <= 32; i++) { const o = document.createElement('option'); o.value = String(i); o.textContent = String(i); sel.appendChild(o); }
   sel.onchange = () => { lsSet('trackCount', sel.value); renderTracks(); };
-  $('placeIn').addEventListener('input', () => lsSet('place', $('placeIn').value.trim()));
+  $('placeIn').addEventListener('input', () => { lsSet('place', $('placeIn').value.trim()); renderPlaces(); });
+  $('placeIn').addEventListener('change', () => rememberPlace($('placeIn').value));
   $('tracksSetup').onclick = () => openTracks('setup');
   $('tracksDone').onclick = () => {
+    rememberPlace($('placeIn').value);
     if (rec && tracksFrom === 'live') {
       show('live');
       fitViewport();

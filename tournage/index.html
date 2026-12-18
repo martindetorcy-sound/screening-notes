@@ -208,6 +208,10 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 #recMark { margin-left: auto; flex: none; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #5a1a15; background: #1a0605; color: #d9564b; font-size: 13px; font-weight: 800; letter-spacing: .04em; touch-action: none; padding: 0 8px; }
 #recMark.rolling { background: #d23b2f; border-color: #d23b2f; color: #fff; }
 #tracksLive { flex: 1; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+.pl-row { display: flex; gap: 6px; margin: 0 0 6px; }
+.pl-pick { flex: 1; min-width: 0; text-align: left; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-pick.sel { border-color: #5a1a15; background: var(--accent-soft); }
+.pl-del { flex: none; width: 42px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #888; }
 .trk { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 .trk span { flex: none; width: 26px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .segmeta { font-size: 12px; color: var(--muted); margin: -2px 0 6px; }
@@ -390,7 +394,9 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
     <label class="f"><span data-i18n="place">Lieu / décor</span>
       <input id="placeIn" type="text" autocomplete="off" data-i18n-ph="place_ph" placeholder="ex. Appartement Marie, INT">
     </label>
-    <label class="f"><span data-i18n="tracks_count">Nombre de pistes</span>
+    <p class="hint" data-i18n="places_prev" style="margin:-6px 0 8px">Décors déjà utilisés</p>
+    <div id="placeList"></div>
+    <label class="f" style="margin-top:18px"><span data-i18n="tracks_count">Nombre de pistes</span>
       <select id="trackCount"></select>
     </label>
     <div id="trackList"></div>

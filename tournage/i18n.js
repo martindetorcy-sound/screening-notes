@@ -94,6 +94,8 @@ const S = {
     fixed: 'cerclée',
     confirm_delete_note: 'Supprimer cette note ?',
     notes_list: 'Notes',
+    places_prev: 'Décors déjà utilisés (touche pour reprendre le même nom)',
+    forget_place: 'Retirer « {name} » de la liste ?',
     day: 'Jour de tournage',
     day_ph: 'ex. J12',
     place: 'Décor (même pièce = même nom)',

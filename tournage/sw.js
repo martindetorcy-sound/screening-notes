@@ -1,5 +1,5 @@
 // Offline cache for the app shell. Bump VERSION on every release.
-const VERSION = 'tn-v5';
+const VERSION = 'tn-v6';
 const SHELL = [
   './', 'index.html', 'app.js', 'i18n.js', '../tc.js', '../clean.js', 'manifest.webmanifest', '../keepawake.mp4',
   '../icons/icon-192.png', '../icons/icon-512.png', '../icons/apple-touch-icon.png',
