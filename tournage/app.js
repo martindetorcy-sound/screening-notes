@@ -649,7 +649,11 @@ function initLive() {
     if (!rec || rec.noteStart == null || keyEdit) return;
     rec.noteStart -= 5;
     const s = rec.session;
-    $('noteTC').textContent = formatTC(tcFramesAt(rec.noteStart, s.syncs, s.rate), s.rate);
+    const el = $('noteTC');
+    el.textContent = formatTC(tcFramesAt(rec.noteStart, s.syncs, s.rate), s.rate);
+    el.classList.remove('back');
+    void el.offsetWidth; // restart the animation on each tap
+    el.classList.add('back');
     buzz(10);
   });
   $('noteBack').addEventListener('click', (e) => e.preventDefault());
