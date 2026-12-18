@@ -474,6 +474,7 @@ function enterLive() {
     if (!rec) return;
     const s = rec.session;
     $('tc').textContent = rec.phase === 'wait' ? formatTC(rec.pending, s.rate) : formatTC(tcFramesAt(nowS(), s.syncs, s.rate), s.rate);
+    if (listOpen) $('nlTC').textContent = $('tc').textContent;
   };
   cancelAnimationFrame(rafId);
   tick();
@@ -539,7 +540,7 @@ function holdToFire(el, ms, onFire, onStart, onEnd) {
 /* ---------------- Text notes ---------------- */
 
 function focusNote() {
-  if (!rec || rec.phase !== 'live') return;
+  if (!rec || rec.phase !== 'live' || listOpen) return;
   try { $('noteInput').focus({ preventScroll: true }); } catch (_) { /* ignore */ }
 }
 
@@ -600,9 +601,9 @@ function commitNote() {
 
 function initLive() {
   for (const ev of ['contextmenu', 'selectstart', 'dblclick', 'gesturestart']) {
-    $('live').addEventListener(ev, (e) => { if (e.target !== $('noteInput') && e.target !== $('resyncTC') && e.target !== $('camTC') && e.target !== $('camZoom')) e.preventDefault(); });
+    $('live').addEventListener(ev, (e) => { if (e.target.closest && e.target.closest('#noteList')) return; if (e.target !== $('noteInput') && e.target !== $('resyncTC') && e.target !== $('camTC') && e.target !== $('camZoom')) e.preventDefault(); });
   }
-  $('live').addEventListener('touchmove', (e) => { if (e.target !== $('camZoom')) e.preventDefault(); }, { passive: false });
+  $('live').addEventListener('touchmove', (e) => { if (e.target !== $('camZoom') && !(e.target.closest && e.target.closest('#noteList'))) e.preventDefault(); }, { passive: false });
 
   // Waiting for the sync: a tap anywhere is SYNC.
   $('zone').addEventListener('pointerdown', (e) => {
@@ -683,6 +684,113 @@ function initLive() {
   window.addEventListener('beforeunload', (e) => {
     if (rec) { e.preventDefault(); e.returnValue = ''; }
   });
+}
+
+/* ---------------- Notes list on the live screen: read and fix notes while the day goes on ----------------
+   The text, the TC (typed, or -10 s / -5 s / +5 s), and delete. Changing the TC moves the note's moment. */
+let listOpen = false;
+function openList() {
+  if (!rec || rec.phase !== 'live') return;
+  if (keyEdit) endKeyEdit(false);
+  if ($('noteInput').value.trim()) commitNote();
+  try { $('noteInput').blur(); } catch (_) { /* ignore */ }
+  listOpen = true;
+  $('noteList').classList.add('on');
+  renderList();
+}
+function closeList() {
+  listOpen = false;
+  try { document.activeElement && document.activeElement.blur(); } catch (_) { /* ignore */ }
+  $('noteList').classList.remove('on');
+  renderLive();
+  focusNote();
+}
+function shiftSeg(seg, seconds) {
+  seg.start += seconds;
+  if (seg.end) seg.end += seconds;
+}
+function renderList() {
+  if (!rec) return;
+  const s = rec.session;
+  const box = $('nlItems');
+  box.textContent = '';
+  const segs = s.segments.slice().sort((a, b) => b.start - a.start);
+  if (!segs.length) { const p = document.createElement('p'); p.className = 'empty'; p.textContent = t('no_notes'); box.appendChild(p); }
+  for (const seg of segs) {
+    const row = document.createElement('div');
+    row.className = 'nl-row';
+    const top = document.createElement('div');
+    top.className = 'nl-top';
+    const tc = document.createElement('input');
+    tc.type = 'text';
+    tc.inputMode = 'numeric';
+    tc.className = 'nl-tc';
+    tc.value = segTC(s, seg);
+    attachTCMask(tc);
+    tc.onchange = () => {
+      const f = parseTC(fullTC(tc.value), s.rate);
+      const cur0 = tcFramesAt(seg.start, s.syncs, s.rate, s.offsetFrames || 0);
+      if (f === null || cur0 === null) { tc.value = segTC(s, seg); return; }
+      let df = f - cur0;
+      const day = 24 * 3600 * rateOf(s.rate).nominal;
+      if (df > day / 2) df -= day; else if (df < -day / 2) df += day;
+      shiftSeg(seg, df / rateOf(s.rate).fps);
+      save();
+      renderList();
+    };
+    top.appendChild(tc);
+    for (const sec of [-10, -5, 5]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'nl-btn';
+      b.textContent = (sec > 0 ? '+' : '−') + Math.abs(sec) + ' s';
+      b.onclick = () => { shiftSeg(seg, sec); save(); renderList(); };
+      top.appendChild(b);
+    }
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'nl-btn nl-del';
+    del.textContent = '✕';
+    del.setAttribute('aria-label', t('delete'));
+    del.onclick = () => {
+      if (!confirm(t('confirm_delete_note'))) return;
+      s.segments = s.segments.filter((x) => x !== seg);
+      if (s.rollingId === seg.id) s.rollingId = null;
+      save();
+      renderList();
+      renderRoll();
+    };
+    top.appendChild(del);
+    const info = document.createElement('div');
+    info.className = 'nl-info';
+    info.textContent = segInfoShort(s, seg);
+    const ta = document.createElement('textarea');
+    ta.rows = 2;
+    ta.value = seg.text || '';
+    ta.onchange = () => {
+      seg.text = ta.value.trim();
+      const was = !!seg.circled;
+      Object.assign(seg, flagsOf(seg.text));
+      if (seg.circled && !was) seg.done = true;
+      save();
+      info.textContent = segInfoShort(s, seg);
+    };
+    row.append(top, info, ta);
+    box.appendChild(row);
+  }
+}
+function segInfoShort(s, seg) {
+  const bits = [];
+  if (seg.kind === 'rec') bits.push(seg.end ? 'REC → ' + segOutTC(s, seg) : 'REC…');
+  if (seg.scene) bits.push('Sc ' + seg.scene);
+  if (seg.take) bits.push('Pr ' + seg.take);
+  for (const [k, l] of [['wild', 'WILD'], ['ng', 'NG'], ['falseStart', 'FALSE START'], ['done', 'CIRCLED']]) if (seg[k]) bits.push(l);
+  if (seg.place) bits.push(seg.place);
+  return bits.join(' · ');
+}
+function initList() {
+  $('listBtn').addEventListener('click', openList);
+  $('nlClose').addEventListener('click', closeList);
 }
 
 /* ---------------- Slate (scene / take), tracks, GPS, metadata flags ---------------- */
@@ -1827,6 +1935,7 @@ initBulk();
 initCam();
 initSlate();
 initTracks();
+initList();
 setTimeout(prefetchOCR, 6000);
 $('recBtn').onclick = () => { if (settings.gps) getFix(); startScreening(); };
 $('recPhotoBtn').onclick = async () => { askTilt(); if (settings.gps) getFix(); await startScreening(); if (rec && rec.phase === 'wait') openCam(); };

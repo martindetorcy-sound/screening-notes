@@ -92,6 +92,8 @@ const S = {
     done_n: '{n} cerclées',
     done_one: '1 cerclée',
     fixed: 'cerclée',
+    confirm_delete_note: 'Supprimer cette note ?',
+    notes_list: 'Notes',
     day: 'Jour de tournage',
     day_ph: 'ex. J12',
     place: 'Décor (même pièce = même nom)',
