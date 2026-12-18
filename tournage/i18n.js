@@ -110,7 +110,7 @@ const S = {
     gps_off: 'sans GPS',
     gps_denied: 'GPS refusé : autorise la localisation pour ce site.',
     csv_meta: ['Projet', 'Realisateur', 'Ingenieur son', 'Code', 'Jour', 'Date', 'Enregistreur', 'Fps'],
-    csv_cols: ['Date', 'Heure', 'TC', 'Scene', 'Prise', 'Wild', 'Cerclee', 'NG', 'Faux depart', 'Note', 'Decor', 'Latitude', 'Longitude', 'Altitude', 'Precision GPS (m)'],
+    csv_cols: ['Date', 'Heure', 'TC', 'TC out', 'Scene', 'Prise', 'Wild', 'Cerclee', 'NG', 'Faux depart', 'Note', 'Decor', 'Latitude', 'Longitude', 'Altitude', 'Precision GPS (m)'],
     director: 'Réalisateur',
     recorder: 'Enregistreur',
     recorder_ph: 'ex. Sound Devices 888',

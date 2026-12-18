@@ -187,12 +187,14 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 .comment.done .tcv { color: var(--ok); }
 .comment textarea { min-height: 44px; resize: vertical; padding: 9px 10px; font-size: 15px; }
 /* Tournage */
-#slate { flex: none; display: flex; align-items: center; gap: 6px; }
+#slate { flex: none; display: flex; align-items: center; gap: 5px; }
 #slate label { font-size: 12px; color: #888; font-weight: 700; letter-spacing: .06em; }
-#sceneIn { width: 76px; flex: none; padding: 7px 8px; font-size: 17px; font-weight: 700; text-align: center; border-radius: 9px; color: #ddd; text-transform: uppercase; }
-#slate .tk { flex: none; width: 40px; height: 38px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #bbb; font-size: 20px; touch-action: none; }
-#takeVal { flex: none; min-width: 34px; text-align: center; font-size: 19px; font-weight: 700; color: #ddd; font-variant-numeric: tabular-nums; }
-#tracksLive { margin-left: auto; min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+#sceneIn { width: 58px; flex: none; padding: 7px 8px; font-size: 17px; font-weight: 700; text-align: center; border-radius: 9px; color: #ddd; text-transform: uppercase; }
+#slate .tk { flex: none; width: 34px; height: 38px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #bbb; font-size: 20px; touch-action: none; }
+#takeVal { flex: none; min-width: 26px; text-align: center; font-size: 19px; font-weight: 700; color: #ddd; font-variant-numeric: tabular-nums; }
+#recMark { margin-left: auto; flex: none; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #5a1a15; background: #1a0605; color: #d9564b; font-size: 13px; font-weight: 800; letter-spacing: .04em; touch-action: none; padding: 0 8px; }
+#recMark.rolling { background: #d23b2f; border-color: #d23b2f; color: #fff; }
+#tracksLive { flex: 1; min-width: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
 .trk { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 .trk span { flex: none; width: 26px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .segmeta { font-size: 12px; color: var(--muted); margin: -2px 0 6px; }
@@ -308,6 +310,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
         <button id="takeMinus" class="tk" type="button" aria-label="Prise -">−</button>
         <span id="takeVal">1</span>
         <button id="takePlus" class="tk" type="button" aria-label="Prise +">+</button>
+        <button id="recMark" type="button">● REC</button>
         <button id="tracksLive" type="button">DÉCOR</button>
       </div>
       <form id="noteForm" autocomplete="off">
