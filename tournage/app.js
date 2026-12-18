@@ -934,7 +934,47 @@ async function renderPlaces() {
     box.appendChild(row);
   }
 }
+// Track name picker: buttons like the note shortcuts. Types first (MIX L, MIX R, BOOM, LAV…),
+// then the words already used (characters' names). A tap adds the word to the track name
+// ("LAV" then "Marie" = "LAV Marie"); ✕ empties the field.
+const TRACK_TYPES = ['MIX L', 'MIX R', 'BOOM', 'BOOM 2', 'LAV', 'PLANT', 'ST L', 'ST R'];
+function trackWords() {
+  try { const a = JSON.parse(ls('trackWords', '[]')); return Array.isArray(a) ? a.filter((x) => typeof x === 'string' && x.trim()) : []; } catch (_) { return []; }
+}
+function rememberTrackWords(v) {
+  const types = TRACK_TYPES.map((x) => x.toLowerCase());
+  let rest = (v || '').trim();
+  for (const ty of TRACK_TYPES) if (rest.toUpperCase().startsWith(ty + ' ')) { rest = rest.slice(ty.length).trim(); break; }
+  if (!rest || types.includes(rest.toLowerCase())) return;
+  const a = trackWords().filter((x) => x.toLowerCase() !== rest.toLowerCase());
+  a.unshift(rest);
+  lsSet('trackWords', JSON.stringify(a.slice(0, 80)));
+}
+function showTrackPicker(inp, lab) {
+  const pk = $('trkPicker');
+  pk.textContent = '';
+  const add = (word, cls, fn) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tp-btn ' + (cls || '');
+    b.textContent = word;
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); fn(); inp.dispatchEvent(new Event('input')); buzz(8); });
+    pk.appendChild(b);
+  };
+  for (const w of TRACK_TYPES.concat(trackWords())) {
+    add(w, TRACK_TYPES.includes(w) ? 'tp-type' : '', () => {
+      const v = inp.value.trim();
+      inp.value = v ? v + ' ' + w : w;
+      rememberTrackWords(inp.value);
+    });
+  }
+  add('✕', 'tp-clear', () => { inp.value = ''; });
+  lab.after(pk);
+  pk.hidden = false;
+}
 function renderTracks() {
+  $('trkPicker').hidden = true;
+  document.body.appendChild($('trkPicker'));
   $('trackCount').value = String(trackCount());
   $('placeIn').value = ls('place', '');
   renderPlaces();
@@ -959,6 +999,8 @@ function renderTracks() {
       saved = a;
       lsSet('tracks', JSON.stringify(a));
     };
+    inp.onchange = () => rememberTrackWords(inp.value);
+    inp.onfocus = () => showTrackPicker(inp, lab);
     lab.append(n, inp);
     box.appendChild(lab);
   });

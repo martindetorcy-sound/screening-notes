@@ -212,6 +212,11 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
 .pl-pick { flex: 1; min-width: 0; text-align: left; padding: 11px 12px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pl-pick.sel { border-color: #5a1a15; background: var(--accent-soft); }
 .pl-del { flex: none; width: 42px; border-radius: 10px; border: 1px solid var(--line); background: #111; color: #888; }
+#trkPicker { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; background: #0a0a0a; border: 1px solid #555; border-radius: 10px; overflow: hidden; margin: -2px 0 12px 36px; }
+#trkPicker[hidden] { display: none; }
+.tp-btn { min-height: 44px; padding: 4px; border: 0; box-shadow: 0 0 0 .5px #555; background: #0a0a0a; color: #ccc; font-size: 14px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; }
+.tp-btn.tp-type { color: #e8776d; }
+.tp-btn.tp-clear { color: #888; }
 .trk { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
 .trk span { flex: none; width: 26px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .segmeta { font-size: 12px; color: var(--muted); margin: -2px 0 6px; }
@@ -400,6 +405,7 @@ summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
       <select id="trackCount"></select>
     </label>
     <div id="trackList"></div>
+    <div id="trkPicker" hidden></div>
     <p class="hint" data-i18n="tracks_hint"></p>
     <button id="tracksDone" class="btn primary" type="button" style="width:100%;margin-top:14px" data-i18n="tracks_done">OK</button>
   </div>
