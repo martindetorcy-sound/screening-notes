@@ -160,14 +160,15 @@ function initUser() {
 
 /* ---------------- Shortcuts: three pages of 16 ---------------- */
 
-// Page 1: Martin's own sound-report words (category, INT/EXT, time of day, what is heard).
+// All in English. Page 1: Martin's own sound-report words (category, INT/EXT, time of day, what is heard).
 const DEFAULT_KEYS = ['WT', 'AMB', 'FX', 'NG', 'INT', 'EXT', 'DAY', 'NIGHT', 'BIRDS', 'WIND', 'WATER', 'VOICES',
-  'TRAFFIC', 'INSECTS', 'WALK', 'CERCLÉE'];
-// Page 2: problems on a take, and other notes.
-const DEFAULT_KEYS2 = ['FAUX DÉPART', 'AVION', 'VOITURE', 'MOTO', 'CHIEN', 'FROTTEMENT HF', 'SATURATION', 'VENT MICRO',
-  'BRUIT PLATEAU', 'GROUPE', 'ROOM TONE', 'NO TC', 'CLAP', 'MOS', 'À REFAIRE', 'OK SON'];
-const DEFAULT_KEYS3 = ['Bien', 'muy bien', 'fantástico', 'eres un genio', 'que maravilla', 'mas motor', 'mas moto', 'eres un mago',
-  'que genialidad', 'Oh La La', 'perfecto', 'Sos un crack', 'De diez', 'Golazo', 'Bárbaro', 'Es una masa, che'];
+  'TRAFFIC', 'INSECTS', 'WALK', 'CIRCLED'];
+// Page 2: problems on a take.
+const DEFAULT_KEYS2 = ['FALSE START', 'PLANE', 'CAR', 'MOTORBIKE', 'DOG', 'LAV RUSTLE', 'CLIPPING', 'WIND ON MIC',
+  'SET NOISE', 'GENERATOR', 'OFF MIC', 'OVERLAP', 'NO TC', 'MOS', 'RETAKE', 'SOUND OK'];
+// Page 3: slate and production notes, more sounds.
+const DEFAULT_KEYS3 = ['ROOM TONE', 'WILD LINES', 'TAIL SLATE', '2ND STICKS', 'PICKUP', 'PLAYBACK', 'MUSIC', 'ADR',
+  'FOOTSTEPS', 'DOOR', 'ENGINE', 'CROWD', 'RAIN', 'BELLS', 'ROOSTERS', 'PHONE'];
 const KEY_STORE = ['keys', 'keys2', 'keys3']; // page 1 under 'keys' (as before), then 'keys2', 'keys3'
 const PAGES = [0, 1, 2];
 const defaultKeys = (page) => [DEFAULT_KEYS, DEFAULT_KEYS2, DEFAULT_KEYS3][page].slice();
@@ -848,7 +849,7 @@ function gpsFor(id) {
 function flagsOf(text) {
   const u = ' ' + ascii(text).toUpperCase().replace(/[^A-Z0-9]+/g, ' ') + ' ';
   return {
-    wild: / WT | WILD | WILDTRACK | SON SEUL /.test(u),
+    wild: / WT | WILD | WILDTRACK | SOUND ONLY | SON SEUL /.test(u),
     ng: / NG /.test(u),
     falseStart: / FAUX DEPART | FALSE START /.test(u),
     circled: / CERCLEE | CIRCLED /.test(u),

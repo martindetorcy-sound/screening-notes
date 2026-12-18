@@ -15,7 +15,7 @@ const S = {
     tc_sync_hint: 'Pendant la projection, touche SYNC au moment où ce TC s’affiche à l’image.',
     fps: 'Fps du TC',
     shortcuts: 'Raccourcis (3 pages de 16 cases)',
-    shortcuts_hint: 'Laisse une case vide pour une case libre. Pendant le tournage, les boutons 1, 2 et 3 sous le tableau changent de page, et un appui de 2 s sur une case la modifie. NG, FAUX DÉPART, WILD (ou SON SEUL) et CERCLÉE remplissent aussi les cases de metadata du même nom.',
+    shortcuts_hint: 'Laisse une case vide pour une case libre. Pendant le tournage, les boutons 1, 2 et 3 sous le tableau changent de page, et un appui de 2 s sur une case la modifie. WT (ou WILD), NG, FALSE START et CIRCLED remplissent aussi les cases de metadata Wild, NG, Faux départ et Cerclée.',
     preset_n: 'Case {n}',
     preset_page: 'Page {n}',
     preset_ph: 'Nouveau mot…',
