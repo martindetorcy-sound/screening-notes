@@ -286,6 +286,7 @@ async function stopScreening() {
   if (!rec) return;
   if (keyEdit) endKeyEdit(true);
   if (rec.phase === 'live' && $('noteInput').value.trim()) commitNote();
+  { const open = rollingSeg(); if (open) { open.end = nowS(); rec.session.rollingId = null; } }
   try { $('noteInput').blur(); } catch (_) { /* ignore */ }
   const r = rec;
   const s = r.session;
@@ -691,6 +692,48 @@ function renderSlate() {
   if (document.activeElement !== $('sceneIn')) $('sceneIn').value = sl.scene;
   $('takeVal').textContent = sl.take;
   $('tracksLive').textContent = ls('place', '') || 'DÉCOR';
+  renderRoll();
+}
+// Camera REC / STOP marks, for takes where the recorder runs non-stop (picture car, truck):
+// REC makes a note with the TC in, STOP gives it its TC out and moves to the next take.
+function rollingSeg() {
+  if (!rec || !rec.session.rollingId) return null;
+  return rec.session.segments.find((x) => x.id === rec.session.rollingId) || null;
+}
+function toggleRoll() {
+  if (!rec || rec.phase !== 'live') return;
+  const s = rec.session;
+  const open = rollingSeg();
+  const now = nowS();
+  if (open) {
+    open.end = now;
+    s.rollingId = null;
+    setTake(+slate().take + 1);
+    buzz([20, 40, 20]);
+    warn('STOP ' + formatTC(tcFramesAt(now, s.syncs, s.rate), s.rate));
+  } else {
+    if ($('noteInput').value.trim()) commitNote();
+    const id = rec.nextSeg++;
+    noteGps(id);
+    const seg = {
+      id, kind: 'rec', start: now, end: null, text: 'REC',
+      scene: slate().scene, take: slate().take, place: ls('place', ''), tracks: getTracks().slice(), gps: gpsFor(id),
+      wild: false, ng: false, falseStart: false, circled: false,
+    };
+    s.segments.push(seg);
+    s.rollingId = id;
+    buzz(40);
+    warn('REC ' + formatTC(tcFramesAt(now, s.syncs, s.rate), s.rate));
+  }
+  save();
+  renderLive();
+  renderRoll();
+  focusNote();
+}
+function renderRoll() {
+  const on = !!rollingSeg();
+  $('recMark').classList.toggle('rolling', on);
+  $('recMark').textContent = on ? '■ STOP' : '● REC';
 }
 function setTake(v) { lsSet('take', String(Math.max(1, v | 0))); renderSlate(); }
 function initSlate() {
@@ -704,6 +747,8 @@ function initSlate() {
   $('takeMinus').addEventListener('pointerdown', step(-1));
   $('takePlus').addEventListener('pointerdown', step(1));
   $('tracksLive').addEventListener('click', () => openTracks('live'));
+  $('recMark').addEventListener('pointerdown', (e) => { e.preventDefault(); toggleRoll(); });
+  $('recMark').addEventListener('click', (e) => e.preventDefault());
   renderSlate();
 }
 
@@ -929,6 +974,11 @@ async function openSession(id) {
 function sortedSegs(s) { return s.segments.slice().sort((a, b) => a.start - b.start); }
 const isText = (seg) => seg.kind === 'text';
 function segText(seg) { return (seg.text || '').trim() || (isText(seg) ? '' : t('voice_note')); }
+function segOutTC(s, seg) {
+  if (seg.kind !== 'rec' || !seg.end) return '';
+  const f = tcFramesAt(seg.end, s.syncs, s.rate, s.offsetFrames || 0);
+  return f === null ? '' : formatTC(f, s.rate);
+}
 function segTC(s, seg) {
   const f = tcFramesAt(seg.start, s.syncs, s.rate, s.offsetFrames || 0);
   return f === null ? '--:--:--:--' : formatTC(f, s.rate);
@@ -936,6 +986,7 @@ function segTC(s, seg) {
 function segInfo(seg) {
   const d = new Date(seg.start * 1000);
   const bits = [d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) + ' ' + d.toLocaleTimeString(locale())];
+  if (seg.kind === 'rec') bits.push(seg.end ? 'REC → ' + segOutTC(cur, seg) : 'REC en cours');
   if (seg.scene) bits.push('Sc ' + seg.scene);
   if (seg.take) bits.push('Pr ' + seg.take);
   if (seg.wild) bits.push('WILD');
@@ -1039,7 +1090,7 @@ function buildCSVText(s) {
     const yn = (v) => (v ? 'Y' : '');
     const tr = (seg.tracks || []).map(ascii);
     while (tr.length < nTracks) tr.push('');
-    rows.push([ymd(d), hms(d), segTC(s, seg), ascii(seg.scene || ''), ascii(seg.take || ''), yn(seg.wild), yn(seg.done), yn(seg.ng), yn(seg.falseStart),
+    rows.push([ymd(d), hms(d), segTC(s, seg), segOutTC(s, seg), ascii(seg.scene || ''), ascii(seg.take || ''), yn(seg.wild), yn(seg.done), yn(seg.ng), yn(seg.falseStart),
       ascii(segText(seg)), ascii(seg.place || ''), g.lat ?? '', g.lon ?? '', g.alt ?? '', g.acc ?? ''].concat(tr));
   }
   return rows.map((r) => r.map((c) => csvCell(c, sep)).join(sep)).join('\r\n') + '\r\n';
