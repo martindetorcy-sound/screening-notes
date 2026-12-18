@@ -21,10 +21,10 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
-  // Other apps of the site (tournage/, sync/…) have their own service worker: never answer for them,
+  // Other apps of the site (tournage/, sync/) have their own service worker: never answer for them,
   // above all not with this app's page when the network is down.
   const rel = url.pathname.slice(new URL(self.registration.scope).pathname.length);
-  if (/^(tournage|sync|markers|manuel|mac)\//.test(rel)) return;
+  if (/^(tournage|sync)\//.test(rel)) return;
   // Photo-sync text reader: big files that never change, kept apart (survives app updates).
   if (url.pathname.includes('/ocr/')) {
     e.respondWith(caches.open('sn-ocr-1').then((c) => c.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((res) => {
