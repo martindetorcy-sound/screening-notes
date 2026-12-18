@@ -1,0 +1,416 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no,interactive-widget=resizes-content">
+<title>Sound Notes</title>
+<meta name="theme-color" content="#000000">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Sound Notes">
+<link rel="manifest" href="manifest.webmanifest" crossorigin="use-credentials">
+<link rel="icon" href="../icons/icon-192.png">
+<link rel="apple-touch-icon" href="../icons/apple-touch-icon.png">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #000;
+  --fg: #c9c9c9;
+  --muted: #7a7a7a;
+  --line: #222;
+  --field: #0d0d0d;
+  --accent: #d23b2f;
+  --accent-soft: #3a0f0c;
+  --ok: #3f9e6a;
+  --dim: 0.32; /* live-screen brightness, set from the settings slider */
+}
+[hidden] { display: none !important; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); }
+body {
+  font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  -webkit-text-size-adjust: 100%;
+  overscroll-behavior: none;
+}
+button, input, select, textarea { font: inherit; color: inherit; color-scheme: dark; }
+.screen { display: none; min-height: 100%; }
+.screen.on { display: block; }
+.wrap { max-width: 560px; margin: 0 auto; padding: max(20px, env(safe-area-inset-top)) 16px max(28px, env(safe-area-inset-bottom)); }
+h1 { font-size: 20px; font-weight: 600; margin: 4px 0 18px; letter-spacing: .02em; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.top h1 { margin: 0; }
+.langs { display: flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.langs button { background: none; border: 0; color: var(--muted); padding: 6px 10px; font-size: 13px; font-weight: 600; letter-spacing: .04em; }
+.langs button.sel { background: #1b1b1b; color: var(--fg); }
+h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 28px 0 10px; }
+label.f { display: block; margin: 0 0 14px; }
+label.f > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+input[type=text], select, textarea {
+  width: 100%; background: var(--field); border: 1px solid var(--line); border-radius: 10px;
+  padding: 12px; outline: none; -webkit-appearance: none; appearance: none;
+}
+input:focus, select:focus, textarea:focus { border-color: #444; }
+#syncTC, #resyncTC { font-size: 26px; font-variant-numeric: tabular-nums; letter-spacing: .06em; text-align: center; }
+.row { display: flex; gap: 10px; }
+.row > * { flex: 1; min-width: 0; }
+.check { display: flex; align-items: center; gap: 10px; margin: 10px 0; color: var(--fg); }
+.check input { width: 20px; height: 20px; accent-color: var(--accent); }
+input[type=range] { width: 100%; accent-color: #555; }
+.hint { font-size: 13px; color: var(--muted); margin: 6px 0 0; }
+.err { color: #e06b60; font-size: 14px; margin: 10px 0 0; min-height: 1em; }
+.rec-btn {
+  display: flex; align-items: center; justify-content: center; gap: 12px;
+  width: 100%; margin: 0 0 6px; padding: 18px; border-radius: 999px;
+  background: transparent; border: 2px solid var(--accent); color: var(--fg); font-size: 19px; font-weight: 600; letter-spacing: .08em;
+}
+#recPhotoBtn { width: 100%; margin-top: 10px; }
+.rec-btn::before { content: ""; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); }
+.btn { background: #151515; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.btn.primary { background: var(--accent-soft); border-color: #5a1a15; }
+.btn:disabled { opacity: .4; }
+.btns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.list { list-style: none; padding: 0; margin: 0; }
+.list li { border-top: 1px solid var(--line); }
+.list li:last-child { border-bottom: 1px solid var(--line); }
+.sess { display: flex; justify-content: space-between; gap: 10px; width: 100%; padding: 14px 2px; background: none; border: 0; text-align: left; }
+.sess small { color: var(--muted); text-align: right; }
+.sess-row { display: flex; align-items: center; gap: 4px; }
+.sess-row .sess { flex: 1; min-width: 0; }
+.sess-row .pick { flex: none; width: 22px; height: 22px; margin: 0 6px 0 2px; accent-color: var(--accent); }
+.trash { flex: none; width: 44px; height: 44px; border: 0; background: none; color: var(--muted); display: flex; align-items: center; justify-content: center; border-radius: 10px; }
+.trash:active { color: #c55; background: #150808; }
+.empty { color: var(--muted); font-size: 14px; }
+details { margin-top: 26px; border-top: 1px solid var(--line); padding-top: 4px; }
+summary { padding: 12px 0; color: var(--muted); cursor: pointer; }
+
+/* Live screen: black and dim. TC in the middle with RESYNC under it, stop top-right, then the notes. */
+#live { position: fixed; left: 0; top: 0; width: 100%; height: 100%; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; overflow: hidden; }
+#live.on { display: flex; flex-direction: column; }
+#bar { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: max(10px, env(safe-area-inset-top)) 12px 6px; opacity: var(--dim); }
+#barSpacer { flex: none; width: 60px; }
+#stopBtn { flex: none; position: relative; width: 60px; height: 60px; border-radius: 50%; border: 1px solid #333; background: transparent; color: #999; display: flex; align-items: center; justify-content: center; }
+#stopBtn::before { content: ""; width: 16px; height: 16px; background: #888; border-radius: 2px; }
+#stopBtn svg { position: absolute; inset: -1px; width: 62px; height: 62px; transform: rotate(-90deg); pointer-events: none; }
+#stopBtn circle { fill: none; stroke: var(--accent); stroke-width: 2; stroke-dasharray: 201; stroke-dashoffset: 201; }
+#liveTop { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; }
+#tc { font-size: 27px; font-weight: 300; font-variant-numeric: tabular-nums; letter-spacing: .04em; color: #9a9a9a; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+#tc.hidden-tc { color: transparent; }
+#liveStatus { font-size: 11px; color: #777; letter-spacing: .04em; min-height: 14px; text-align: center; }
+#resyncBtn { margin-top: 4px; height: 30px; padding: 0 16px; border-radius: 999px; border: 1px solid #444; background: transparent; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .14em; }
+#live.wait #resyncBtn { visibility: hidden; }
+#stopLabel { flex: none; text-align: right; padding: 0 14px; font-size: 11px; color: #666; height: 0; overflow: visible; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#live.holding-stop #stopLabel { opacity: var(--dim); }
+#body { flex: 1; min-height: 0; position: relative; }
+#zone { display: none; position: absolute; inset: 0; z-index: 2; background: #000; }
+#live.wait #zone { display: block; }
+#notes { display: flex; height: 100%; flex-direction: column; gap: 6px; padding: 4px 10px max(8px, env(safe-area-inset-bottom)); opacity: var(--dim); }
+#noteForm { flex: none; display: flex; align-items: center; gap: 6px; background: #0b0b0b; border: 1px solid #222; border-radius: 10px; padding: 0 4px 0 10px; }
+#noteForm.active { border-color: #444; }
+#noteTC { font-size: 12px; font-variant-numeric: tabular-nums; color: #b88; white-space: nowrap; }
+#noteInput { flex: 1; min-width: 0; background: transparent; border: 0; outline: none; padding: 11px 0; font-size: 16px; color: #bbb; -webkit-user-select: text; user-select: text; }
+#noteOk { flex: none; width: 40px; height: 36px; background: none; border: 0; color: #888; font-size: 18px; }
+#lastNote { flex: none; height: 16px; font-size: 12px; color: #6a8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .6s; }
+#keys { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(4, minmax(30px, 1fr)); gap: 1px; background: #707070; border: 1px solid #707070; border-radius: 10px; overflow: hidden; }
+#keys button { min-width: 0; min-height: 0; background: #0a0a0a; border: 0; border-radius: 0; color: #c8c8c8; font-size: 18px; font-weight: 700; line-height: 1.05; padding: 0 3px; overflow: hidden; white-space: normal; overflow-wrap: normal; word-break: normal; hyphens: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; touch-action: none; }
+#keyPages { flex: none; display: flex; gap: 6px; }
+#keyPages button { flex: 1; height: 38px; background: #0a0a0a; border: 1px solid #333; border-radius: 9px; color: #777; font-size: 15px; font-weight: 700; -webkit-user-select: none; user-select: none; touch-action: none; }
+#keyPages button.sel { background: #2a2a2a; border-color: #707070; color: #eee; }
+#keys button.press { background: #3a3a3a; transition: background 2s linear; }
+#keys button.editing { background: #6a6a6a; color: #fff; transition: none; }
+#noteForm.editing { border-color: #8a8a8a; background: #1c1c1c; }
+#noteForm.editing #noteTC { color: #ddd; }
+#liveHint { position: absolute; left: 24px; right: 24px; top: calc(8% + 170px); text-align: center; color: #888; opacity: var(--dim); font-size: 15px; line-height: 1.5; pointer-events: none; }
+#syncBtn { position: absolute; left: 50%; top: 8%; transform: translateX(-50%); width: 150px; height: 150px; border-radius: 50%; border: 2px solid #555; color: #aaa; font-size: 22px; font-weight: 600; letter-spacing: .14em; display: flex; align-items: center; justify-content: center; opacity: calc(var(--dim) + .15); pointer-events: none; }
+#waitBtns { position: absolute; left: 0; right: 0; top: calc(8% + 270px); display: flex; flex-direction: column; align-items: center; gap: 12px; z-index: 3; }
+#photoBtn { opacity: calc(var(--dim) + .35); font-size: 17px; padding: 14px 22px; border-color: #666; }
+#cancelWait { opacity: var(--dim); }
+#cancelWait { display: none; }
+#live.resyncing #cancelWait { display: block; }
+#resyncPhoto { width: 100%; margin-top: 14px; }
+/* Photo sync: laid out for a phone held sideways (screen rotation locked). #camBox is turned a quarter. */
+#cam { position: absolute; inset: 0; z-index: 6; background: #000; display: none; overflow: hidden; }
+#cam.on { display: block; }
+#camBox { position: absolute; left: 50%; top: 50%; display: flex; flex-direction: row; gap: 12px; padding: 10px max(12px, env(safe-area-inset-top)); box-sizing: border-box; transform-origin: 50% 50%; }
+#camSide { flex: none; width: 210px; display: flex; flex-direction: column; justify-content: center; gap: 12px; }
+#camView { flex: 1; min-width: 0; height: 100%; position: relative; overflow: hidden; border-radius: 10px; background: #111; opacity: max(.7, calc(var(--dim) + .25)); }
+#camVideo, #camShot { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#camVideo { transform-origin: 50% 50%; inset: auto; }
+#camFlip { background: none; border: 0; color: #777; font-size: 12px; padding: 4px; opacity: calc(var(--dim) + .2); }
+#cam.shot #camFlip { display: none; }
+#camGuide { position: absolute; left: 12%; right: 12%; top: 50%; aspect-ratio: 4 / 1; transform: translateY(-50%); border: 2px solid rgba(255,255,255,.85); border-radius: 8px; box-shadow: 0 0 0 9999px rgba(0,0,0,.45); pointer-events: none; }
+#cam.shot #camGuide { display: none; }
+#camShot { display: none; transition: transform .2s; }
+#cam.shot #camShot { display: block; }
+#cam.shot #camVideo { display: none; }
+#camMsg { flex: none; min-height: 18px; text-align: center; color: #999; font-size: 14px; line-height: 1.35; opacity: calc(var(--dim) + .2); }
+#camZoomRow { display: flex; align-items: center; gap: 10px; opacity: calc(var(--dim) + .25); }
+#cam.shot #camZoomRow { display: none; }
+#camZoom { flex: 1; accent-color: #bbb; }
+#camZoomVal { flex: none; width: 36px; text-align: right; color: #bbb; font-size: 15px; font-variant-numeric: tabular-nums; }
+#camZoomRow button { flex: none; width: 34px; height: 36px; border-radius: 9px; border: 1px solid #444; background: #111; color: #bbb; font-size: 20px; }
+.camrow { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.camrow > * { flex: 1; }
+#camShoot { opacity: calc(var(--dim) + .2); }
+#cam.shot #camShoot { display: none; }
+#camDone, #cam.refine #camCancel, #cam.refine #camSnap { display: none; }
+#cam.refine #camDone { display: block; }
+#camSnap { flex: none; width: 64px; height: 64px; border-radius: 50%; border: 4px solid #aaa; background: #ddd; box-shadow: inset 0 0 0 4px #000; }
+#camCheck { display: none; flex-direction: column; gap: 10px; opacity: calc(var(--dim) + .2); }
+#cam.shot #camCheck { display: flex; }
+#camCheck .camrow { flex-wrap: wrap; }
+#camCheck .camrow > * { flex: 1 1 90px; }
+#camTC { font-size: 20px; font-variant-numeric: tabular-nums; letter-spacing: .06em; text-align: center; }
+#resync { position: absolute; inset: 0; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; padding: 24px; z-index: 5; }
+#resync.on { display: flex; }
+#resync .box { width: 100%; max-width: 360px; opacity: .75; }
+#warn { flex: none; padding: 0 14px 2px; text-align: center; color: #b55; font-size: 11px; opacity: .7; pointer-events: none; }
+#warn:empty { display: none; }
+#userTag { text-transform: uppercase; text-align: center; letter-spacing: .08em; }
+.keyedit { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 8px 0 10px; }
+.keyedit .keypage-title { grid-column: 1 / -1; font-size: 12px; color: #888; margin-top: 6px; }
+.keyedit input { padding: 10px 4px; text-align: center; font-size: 13px; font-weight: 600; text-transform: none; }
+
+/* Session view */
+.meta { color: var(--muted); font-size: 14px; margin: -8px 0 14px; }
+.offset { display: flex; align-items: center; gap: 10px; }
+.offset b { flex: 1; text-align: center; font-variant-numeric: tabular-nums; font-weight: 500; }
+.offset button { width: 72px; white-space: nowrap; }
+.comment { padding: 12px 0; border-top: 1px solid var(--line); }
+.comment:last-child { border-bottom: 1px solid var(--line); }
+.comment .h { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.comment .tcv { font-variant-numeric: tabular-nums; font-weight: 600; letter-spacing: .03em; }
+.comment .h { cursor: pointer; }
+.comment .fixed { width: 22px; height: 22px; margin: 0; accent-color: var(--ok); flex: none; }
+.comment .fixlabel { font-size: 12px; color: var(--ok); }
+.comment.done .tcv { color: var(--ok); }
+.comment textarea { min-height: 44px; resize: vertical; padding: 9px 10px; font-size: 15px; }
+/* Tournage */
+#slate { flex: none; display: flex; align-items: center; gap: 6px; }
+#slate label { font-size: 12px; color: #888; font-weight: 700; letter-spacing: .06em; }
+#sceneIn { width: 76px; flex: none; padding: 7px 8px; font-size: 17px; font-weight: 700; text-align: center; border-radius: 9px; color: #ddd; text-transform: uppercase; }
+#slate .tk { flex: none; width: 40px; height: 38px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #bbb; font-size: 20px; touch-action: none; }
+#takeVal { flex: none; min-width: 34px; text-align: center; font-size: 19px; font-weight: 700; color: #ddd; font-variant-numeric: tabular-nums; }
+#tracksLive { margin-left: auto; min-width: 0; max-width: 42%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; height: 38px; padding: 0 10px; border-radius: 9px; border: 1px solid #333; background: #0a0a0a; color: #999; font-size: 12px; font-weight: 700; letter-spacing: .06em; }
+.trk { display: flex; align-items: center; gap: 10px; margin: 0 0 8px; }
+.trk span { flex: none; width: 26px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.segmeta { font-size: 12px; color: var(--muted); margin: -2px 0 6px; }
+#back { background: none; border: 0; color: var(--muted); padding: 0; margin-bottom: 14px; }
+.danger { color: #c55; }
+</style>
+</head>
+<body>
+
+<!-- 1. Préparation -->
+<section id="setup" class="screen on">
+  <div class="wrap">
+    <div class="top"><h1>Sound Notes · tournage</h1><div class="langs" id="langSeg" hidden><button type="button" data-lang="fr">FR</button><button type="button" data-lang="en">EN</button><button type="button" data-lang="es">ES</button></div></div>
+
+    <button id="recBtn" class="rec-btn" type="button">START TOURNAGE</button>
+    <button id="recPhotoBtn" class="btn" type="button" data-i18n="start_photo">📷 START + synchro par photo</button>
+    <p class="hint" data-i18n="start_hint">Ensuite, touche SYNC au moment où le TC de synchro apparaît à l’image.</p>
+    <p id="setupErr" class="err" role="alert" style="margin-bottom:12px"></p>
+
+    <label class="f"><span data-i18n="tc_sync">TC de synchro (un TC visible à l’image)</span>
+      <input id="syncTC" type="text" inputmode="numeric" autocomplete="off" value="01:00:00:00" placeholder="HH:MM:SS:II">
+    </label>
+
+    <label class="f"><span data-i18n="fps">Fps du projet</span>
+      <select id="rate"></select>
+    </label>
+
+    <div class="row who">
+      <label class="f" style="flex:2"><span data-i18n="user_name">Ton nom</span>
+        <input id="userName" type="text" autocomplete="name" data-i18n-ph="user_name_ph" placeholder="ex. Martin">
+      </label>
+      <label class="f" style="flex:1"><span data-i18n="user_tag">Code</span>
+        <input id="userTag" type="text" maxlength="5" autocapitalize="characters" autocomplete="off" placeholder="MAR">
+      </label>
+    </div>
+
+    <div class="row">
+      <label class="f" style="flex:2"><span data-i18n="title_optional">Projet</span>
+        <input id="title" type="text" placeholder="ex. Film X" data-i18n-ph="title_ph" autocomplete="off">
+      </label>
+      <label class="f" style="flex:1"><span data-i18n="day">Jour</span>
+        <input id="day" type="text" placeholder="ex. J12" data-i18n-ph="day_ph" autocomplete="off" autocapitalize="characters">
+      </label>
+    </div>
+    <div class="row">
+      <label class="f"><span data-i18n="director">Réalisateur</span>
+        <input id="director" type="text" autocomplete="off">
+      </label>
+      <label class="f"><span data-i18n="recorder">Enregistreur</span>
+        <input id="recorder" type="text" autocomplete="off" data-i18n-ph="recorder_ph" placeholder="ex. Sound Devices 888">
+      </label>
+    </div>
+
+    <button id="tracksSetup" class="btn" type="button" style="width:100%;margin:0 0 14px" data-i18n="tracks_btn">Décor et pistes</button>
+
+    <label class="check"><input id="useGps" type="checkbox" checked> <span data-i18n="use_gps">Géolocaliser chaque note (GPS)</span></label>
+    <label class="check"><input id="keepAwakeChk" type="checkbox"> <span data-i18n="keep_awake">Garder l’écran allumé</span></label>
+
+    <details id="keySettings" class="f" style="margin:0 0 18px">
+      <summary data-i18n="shortcuts">Raccourcis</summary>
+      <div id="keyEdit" class="keyedit"></div>
+      <p class="hint" data-i18n="shortcuts_hint"></p>
+      <button id="keyReset" class="btn" type="button" data-i18n="reset_defaults" style="margin-top:10px">Rétablir par défaut</button>
+    </details>
+
+    <label class="check"><input id="showTC" type="checkbox" checked> <span data-i18n="show_tc">Afficher le TC pendant le screening</span></label>
+
+    <label class="f" style="margin-top:14px"><span data-i18n="brightness">Luminosité de l'écran pendant le screening</span>
+      <input id="dim" type="range" min="0.12" max="0.8" step="0.02" value="0.32">
+    </label>
+    <p class="hint" data-i18n="keyboard_hint"></p>
+
+    <h2 data-i18n="saved_screenings">Screenings enregistrés</h2>
+    <div id="bulk" hidden>
+      <label class="check" style="margin:0 0 8px"><input id="selAll" type="checkbox"> <span data-i18n="select_all">Tout cocher</span></label>
+      <div class="btns" style="margin-bottom:10px">
+        <button id="bulkShare" class="btn primary" type="button" disabled></button>
+        <button id="bulkDelete" class="btn danger" type="button" disabled></button>
+      </div>
+    </div>
+    <ul id="sessions" class="list"></ul>
+    <p id="bulkErr" class="err" role="alert"></p>
+  </div>
+</section>
+
+<!-- 2. Pendant le screening -->
+<section id="live" class="screen">
+  <div id="bar">
+    <div id="barSpacer"></div>
+    <div id="liveTop">
+      <div id="tc">--:--:--:--</div>
+      <div id="liveStatus"></div>
+      <button id="resyncBtn" type="button" data-i18n="resync">RESYNC</button>
+    </div>
+    <button id="stopBtn" type="button" aria-label="Arrêter (maintenir)" data-i18n-aria="stop_aria"><svg viewBox="0 0 66 66"><circle cx="33" cy="33" r="32"/></svg></button>
+  </div>
+  <div id="stopLabel" data-i18n="hold_to_stop">Maintiens pour arrêter</div>
+  <div id="warn"></div>
+  <div id="body">
+    <div id="zone">
+      <div id="syncBtn">SYNC</div>
+      <div id="liveHint"></div>
+      <div id="waitBtns">
+        <button id="photoBtn" class="btn" type="button" data-i18n="photo_sync">📷 Synchro par photo</button>
+        <button id="cancelWait" class="btn" type="button" data-i18n="resync_cancel_wait">Annuler la resynchro</button>
+      </div>
+    </div>
+    <div id="notes">
+      <div id="slate">
+        <label for="sceneIn" data-i18n="scene">Sc</label>
+        <input id="sceneIn" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="—">
+        <label data-i18n="take">Pr</label>
+        <button id="takeMinus" class="tk" type="button" aria-label="Prise -">−</button>
+        <span id="takeVal">1</span>
+        <button id="takePlus" class="tk" type="button" aria-label="Prise +">+</button>
+        <button id="tracksLive" type="button">DÉCOR</button>
+      </div>
+      <form id="noteForm" autocomplete="off">
+        <span id="noteTC"></span>
+        <input id="noteInput" type="text" enterkeyhint="send" autocomplete="off" spellcheck="false" data-i18n-ph="note_ph" placeholder="Note…">
+        <button id="noteOk" type="submit" aria-label="OK">✓</button>
+      </form>
+      <div id="lastNote"></div>
+      <div id="keys"></div>
+      <div id="keyPages"><button type="button" data-page="0">1</button><button type="button" data-page="1">2</button><button type="button" data-page="2">3</button></div>
+    </div>
+  </div>
+  <div id="resync">
+    <div class="box">
+      <label class="f"><span data-i18n="resync_label">Nouvelle synchro. TC à attendre à l’image :</span>
+        <input id="resyncTC" type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS:II">
+      </label>
+      <div class="row">
+        <button id="resyncCancel" class="btn" type="button" data-i18n="cancel">Annuler</button>
+        <button id="resyncGo" class="btn primary" type="button" data-i18n="resync_go">Préparer la synchro</button>
+      </div>
+      <button id="resyncPhoto" class="btn" type="button" data-i18n="photo_sync">📷 Synchro par photo</button>
+    </div>
+  </div>
+  <div id="cam"><div id="camBox">
+    <div id="camView"><video id="camVideo" playsinline muted autoplay></video><canvas id="camShot"></canvas><div id="camGuide"></div></div>
+    <div id="camSide">
+    <div id="camZoomRow">
+      <button id="camZoomOut" type="button" aria-label="Zoom -">−</button>
+      <input id="camZoom" type="range" min="1" max="10" step="0.1" value="1" aria-label="Zoom">
+      <button id="camZoomIn" type="button" aria-label="Zoom +">+</button>
+      <span id="camZoomVal">1×</span>
+    </div>
+    <div id="camMsg"></div>
+    <div id="camShoot" class="camrow">
+      <button id="camCancel" class="btn" type="button" data-i18n="cancel">Annuler</button>
+      <button id="camDone" class="btn primary" type="button" data-i18n="cam_done">OK</button>
+      <button id="camSnap" type="button" aria-label="Photo"></button>
+      <span></span>
+    </div>
+    <div id="camCheck">
+      <input id="camTC" type="text" inputmode="numeric" autocomplete="off" placeholder="HH:MM:SS:II">
+      <div class="camrow">
+        <button id="camCancel2" class="btn" type="button" data-i18n="cancel">Annuler</button>
+        <button id="camRetake" class="btn" type="button" data-i18n="cam_retake">Reprendre</button>
+        <button id="camOk" class="btn primary" type="button">SYNC</button>
+      </div>
+    </div>
+    <button id="camFlip" type="button" data-i18n="cam_flip">⟲ Image à l’envers ? Retourner</button>
+    </div>
+    <input id="camFile" type="file" accept="image/*" capture="environment" hidden>
+  </div></div>
+  <video id="keepAwake" playsinline muted loop src="../keepawake.mp4" style="position:absolute;width:1px;height:1px;opacity:0;pointer-events:none"></video>
+</section>
+
+<!-- Pistes et lieu -->
+<section id="tracks" class="screen">
+  <div class="wrap">
+    <h1 data-i18n="tracks_title">Décor et pistes</h1>
+    <label class="f"><span data-i18n="place">Lieu / décor</span>
+      <input id="placeIn" type="text" autocomplete="off" data-i18n-ph="place_ph" placeholder="ex. Appartement Marie, INT">
+    </label>
+    <label class="f"><span data-i18n="tracks_count">Nombre de pistes</span>
+      <select id="trackCount"></select>
+    </label>
+    <div id="trackList"></div>
+    <p class="hint" data-i18n="tracks_hint"></p>
+    <button id="tracksDone" class="btn primary" type="button" style="width:100%;margin-top:14px" data-i18n="tracks_done">OK</button>
+  </div>
+</section>
+
+<!-- 3. Résultat -->
+<section id="session" class="screen">
+  <div class="wrap">
+    <button id="back" type="button" data-i18n="back">‹ Retour</button>
+    <h1 id="sTitle"></h1>
+    <p id="sMeta" class="meta"></p>
+
+    <div class="btns">
+      <button id="shareCsv" class="btn primary" type="button" data-i18n="share_csv">Partager le CSV</button>
+      <button id="shareText" class="btn primary" type="button" data-i18n="share_text">Partager le texte</button>
+    </div>
+    <p class="hint" data-i18n="share_hint"></p>
+    <button id="dlAudio" class="btn" type="button" data-i18n="old_audio" style="margin-top:10px" hidden>Audio enregistré (ancienne version)</button>
+    <p id="sStatus" class="hint"></p>
+    <p id="sErr" class="err" role="alert"></p>
+
+    <h2 data-i18n="adjust_sync">Ajuster la synchro</h2>
+    <div class="offset">
+      <button id="offMinus" class="btn" type="button" data-i18n="minus_frame">−1 im</button>
+      <b id="offVal">0 image</b>
+      <button id="offPlus" class="btn" type="button" data-i18n="plus_frame">+1 im</button>
+    </div>
+    <p class="hint" data-i18n="offset_hint"></p>
+
+    <h2 id="cHead">Notes</h2>
+    <div id="comments"></div>
+
+    <h2 data-i18n="session">Session</h2>
+    <button id="delBtn" class="btn danger" type="button" data-i18n="delete_screening">Supprimer ce screening</button>
+  </div>
+</section>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
